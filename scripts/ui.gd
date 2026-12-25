@@ -1,0 +1,127 @@
+class_name UI extends RefCounted
+## Shared look for menus.
+
+const ACC := Color("ff8a3c")
+const ACC2 := Color("46c3ff")
+const INK := Color(0.035, 0.045, 0.065)
+
+static func sb(c: Color, border := Color.TRANSPARENT, bw := 0, rad := 4, pad := 14) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(rad)
+	s.content_margin_left = pad
+	s.content_margin_right = pad
+	s.content_margin_top = pad * 0.5
+	s.content_margin_bottom = pad * 0.5
+	return s
+
+static func label(t: String, size := 20, c := Color.WHITE, bold := true) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_override("font", Game.font_bold if bold else Game.font_semi)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", c)
+	return l
+
+static func button(t: String, cb: Callable, primary := false, size := 24) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.add_theme_font_override("font", Game.font_bold)
+	b.add_theme_font_size_override("font_size", size)
+	var base := ACC if primary else Color(0.1, 0.125, 0.17, 0.92)
+	b.add_theme_stylebox_override("normal", sb(base, Color(1, 1, 1, 0.1), 1))
+	b.add_theme_stylebox_override("hover", sb(base.lightened(0.14), ACC if not primary else Color.WHITE, 2))
+	b.add_theme_stylebox_override("pressed", sb(base.darkened(0.2), ACC, 2))
+	b.add_theme_stylebox_override("focus", sb(Color.TRANSPARENT, ACC2, 2))
+	b.add_theme_color_override("font_color", INK if primary else Color(0.92, 0.94, 0.97))
+	b.add_theme_color_override("font_hover_color", INK if primary else Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", INK if primary else Color.WHITE)
+	b.mouse_entered.connect(func() -> void: Sfx.play("ui_hover", -8.0))
+	b.pressed.connect(func() -> void:
+		Sfx.play("ui_click", -6.0)
+		cb.call())
+	return b
+
+static func panel(pad := 26) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", sb(Color(INK, 0.93), Color(1, 1, 1, 0.09), 1, 8, pad))
+	return p
+
+static func dim() -> ColorRect:
+	var d := ColorRect.new()
+	d.color = Color(0.01, 0.015, 0.025, 0.72)
+	d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	return d
+
+static func centered(child: Control) -> CenterContainer:
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.add_child(child)
+	return c
+
+static func settings(on_close: Callable) -> Control:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim())
+	var p := panel()
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.custom_minimum_size = Vector2(620, 0)
+	p.add_child(v)
+	v.add_child(label("SETTINGS", 38, ACC))
+	var row := func(name: String, c: Control) -> void:
+		var h := HBoxContainer.new()
+		var l := label(name, 21, Color(0.82, 0.86, 0.92), false)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		c.custom_minimum_size.x = 310
+		h.add_child(c)
+		v.add_child(h)
+	var q := HBoxContainer.new()
+	q.add_theme_constant_override("separation", 4)
+	var qb: Array[Button] = []
+	for i in Game.QUALITY_NAMES.size():
+		var b := button(Game.QUALITY_NAMES[i], func() -> void:
+			Game.set_opt("quality", i)
+			for j in qb.size():
+				qb[j].modulate = Color.WHITE if j == i else Color(1, 1, 1, 0.45), false, 17)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for s in ["normal", "hover", "pressed"]:
+			b.get_theme_stylebox(s).content_margin_left = 4
+			b.get_theme_stylebox(s).content_margin_right = 4
+		b.modulate = Color.WHITE if i == Game.cfg.quality else Color(1, 1, 1, 0.45)
+		qb.append(b)
+		q.add_child(b)
+	row.call("Graphics quality", q)
+	for t: Array in [["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Invert mouse Y", "invert"]]:
+		var c := CheckButton.new()
+		c.button_pressed = Game.cfg[t[1]]
+		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))
+		row.call(t[0], c)
+	for t: Array in [["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
+		var h := HBoxContainer.new()
+		var s := HSlider.new()
+		s.min_value = t[2]
+		s.max_value = t[3]
+		s.step = t[4]
+		s.value = Game.cfg[t[1]]
+		s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var pct: bool = t[3] == 1.0
+		var show := func(x: float) -> String: return "%d%%" % roundi(x * 100.0) if pct else ("%d" % x if t[3] > 50.0 else "%.2f" % x)
+		var l := label(show.call(s.value), 19)
+		l.custom_minimum_size.x = 60
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		s.value_changed.connect(func(x: float) -> void:
+			l.text = show.call(x)
+			Game.set_opt(t[1], x))
+		h.add_child(s)
+		h.add_child(l)
+		row.call(t[0], h)
+	v.add_child(button("BACK", func() -> void:
+		root.queue_free()
+		on_close.call(), true))
+	root.add_child(centered(p))
+	return root

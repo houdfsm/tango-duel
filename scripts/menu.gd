@@ -1,0 +1,209 @@
+extends Node3D
+## Main menu over a live view of the selected arena.
+
+var arena: Arena
+var cam: Camera3D
+var ui: CanvasLayer
+var main: Control
+var _t := 0.0
+var _maps: Array[Button] = []
+var _diffs: Array[Button] = []
+var _desc: Label
+var _dummy: Actor
+var _robot: Robot
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if Game.args.has("auto") or (Game.args.has("shot") and Game.args.get("scene", "") != "menu"):
+		get_tree().change_scene_to_file.call_deferred("res://scenes/match.tscn")
+		return
+	Sfx.music(true, -8.0)
+	Sfx.ambience("")
+	cam = Camera3D.new()
+	cam.fov = 60
+	cam.far = 260
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(cam)
+	ui = CanvasLayer.new()
+	add_child(ui)
+	_load_map()
+	_build()
+	Game.settings_changed.connect(func() -> void: Game.apply_graphics(arena.env, arena.sun))
+	if Game.args.has("shot"):
+		await get_tree().create_timer(2.5).timeout
+		get_viewport().get_texture().get_image().save_jpg("%s/menu.jpg" % Game.args.shot, 0.9)
+		_credits()
+		await get_tree().create_timer(0.6).timeout
+		get_viewport().get_texture().get_image().save_jpg("%s/credits.jpg" % Game.args.shot, 0.9)
+		main.get_child(-1).queue_free()
+		ui.add_child(UI.settings(func() -> void: pass))
+		await get_tree().create_timer(0.6).timeout
+		get_viewport().get_texture().get_image().save_jpg("%s/settings.jpg" % Game.args.shot, 0.9)
+		Game.quit()
+
+func _load_map() -> void:
+	if arena:
+		arena.queue_free()
+		_robot.queue_free()
+		_dummy.queue_free()
+		Fx.clear()
+	arena = Arena.new(Game.cfg.map)
+	add_child(arena)
+	Fx.setup(self)
+	_dummy = Actor.new()
+	add_child(_dummy)
+	var at: Transform3D = arena.spawns[0]
+	_dummy.spawn(at)
+	_robot = Robot.new(_dummy, Color(1.0, 0.3, 0.1))
+	add_child(_robot)
+	_robot.hold([0, 3, 5, 4][Game.cfg.map])
+	_t = 0.0
+
+func _process(delta: float) -> void:
+	if cam == null or _dummy == null:
+		return
+	_t += delta
+	var o := _dummy.global_position
+	var a := _dummy.yaw + PI + 0.42 + sin(_t * 0.22) * 0.32
+	cam.position = o + Vector3(sin(a) * 2.7, 1.25 + sin(_t * 0.17) * 0.12, cos(a) * 2.7)
+	# Aim to the left of the robot so it stands on the right of the screen.
+	var to := (o + Vector3.UP * 1.12 - cam.position).normalized()
+	cam.basis = Basis.looking_at(to.rotated(Vector3.UP, 0.4), Vector3.UP)
+
+func _build() -> void:
+	main = Control.new()
+	main.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(main)
+	var grad := TextureRect.new()
+	var gt := GradientTexture2D.new()
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(0.02, 0.03, 0.05, 0.94), Color(0.02, 0.03, 0.05, 0.72), Color(0.02, 0.03, 0.05, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.45, 0.75])
+	gt.gradient = g
+	grad.texture = gt
+	grad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grad.stretch_mode = TextureRect.STRETCH_SCALE
+	main.add_child(grad)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	v.offset_left = 56
+	v.offset_right = 640
+	v.offset_top = 30
+	v.offset_bottom = -26
+	v.add_theme_constant_override("separation", 8)
+	main.add_child(v)
+	var title := UI.label("TANGO DUEL", 86, Color.WHITE)
+	title.add_theme_constant_override("line_spacing", -10)
+	v.add_child(title)
+	v.add_child(UI.label("1 VS 1   /   12 ROUNDS   /   " + Game.CREDIT, 20, UI.ACC))
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	v.add_child(UI.label("ARENA", 18, Color(1, 1, 1, 0.6)))
+	var gm := GridContainer.new()
+	gm.columns = 2
+	gm.add_theme_constant_override("h_separation", 8)
+	gm.add_theme_constant_override("v_separation", 8)
+	v.add_child(gm)
+	for i in Arena.MAPS.size():
+		var mp: Dictionary = Arena.MAPS[i]
+		var b := UI.button(mp.name + "\n" + mp.sub, func() -> void: _pick_map(i), false, 19)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(284, 62)
+		_maps.append(b)
+		gm.add_child(b)
+	v.add_child(UI.label("BOT DIFFICULTY", 18, Color(1, 1, 1, 0.6)))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	for i in Game.DIFFS.size():
+		var b := UI.button(Game.DIFFS[i].name, func() -> void: _pick_diff(i), false, 21)
+		b.custom_minimum_size = Vector2(138, 44)
+		_diffs.append(b)
+		h.add_child(b)
+	_desc = UI.label("", 18, Color(0.85, 0.88, 0.93), false)
+	v.add_child(_desc)
+	var play := UI.button("FIGHT", func() -> void: Game.go("res://scenes/match.tscn", Arena.MAPS[Game.cfg.map].name), true, 38)
+	play.custom_minimum_size = Vector2(576, 66)
+	play.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	v.add_child(play)
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 8)
+	v.add_child(r)
+	for t: Array in [["CONTROLS", _controls], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
+		var b := UI.button(t[0], t[1], false, 20)
+		b.custom_minimum_size = Vector2(138, 42)
+		r.add_child(b)
+	_mark()
+	play.grab_focus()
+
+func _mark() -> void:
+	for i in _maps.size():
+		_sel(_maps[i], i == Game.cfg.map, Arena.MAPS[i].col)
+	for i in _diffs.size():
+		_sel(_diffs[i], i == Game.cfg.diff, Game.DIFFS[i].color)
+	_desc.text = Game.diff().desc
+
+func _sel(b: Button, on: bool, c: Color) -> void:
+	b.add_theme_stylebox_override("normal", UI.sb(Color(c.darkened(0.68), 0.95) if on else Color(0.1, 0.125, 0.17, 0.85), c if on else Color(1, 1, 1, 0.1), 2 if on else 1))
+	b.add_theme_color_override("font_color", c.lightened(0.45) if on else Color(0.78, 0.82, 0.88))
+
+func _pick_map(i: int) -> void:
+	if i == Game.cfg.map:
+		return
+	Game.cfg.map = i
+	Game.save_cfg()
+	_mark()
+	_load_map()
+
+func _pick_diff(i: int) -> void:
+	Game.cfg.diff = i
+	Game.save_cfg()
+	_mark()
+
+func _popup(title: String) -> VBoxContainer:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(UI.dim())
+	var p := UI.panel(36)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(600, 0)
+	v.add_theme_constant_override("separation", 7)
+	p.add_child(v)
+	v.add_child(UI.label(title, 42, UI.ACC))
+	root.add_child(UI.centered(p))
+	main.add_child(root)
+	v.set_meta("root", root)
+	return v
+
+func _close(v: VBoxContainer) -> void:
+	v.add_child(UI.button("BACK", func() -> void: (v.get_meta("root") as Node).queue_free(), true))
+
+func _controls() -> void:
+	var v := _popup("CONTROLS")
+	var K := Game.key_label
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 36)
+	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "CTRL while sprinting"],
+		["Reload", K.call("reload")], ["Weapons", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Render stats", "F3"], ["Pause", "ESC"]]:
+		var a := UI.label(r[0], 21, Color(0.78, 0.82, 0.88), false)
+		a.custom_minimum_size.x = 300
+		g.add_child(a)
+		g.add_child(UI.label(r[1], 21, Color.WHITE))
+	v.add_child(g)
+	_close(v)
+
+func _credits() -> void:
+	var v := _popup("CREDITS")
+	var add := func(t: String, s: int, c: Color, b := true) -> void:
+		var l := UI.label(t, s, c, b)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	add.call("GAME CREATED BY", 22, Color(1, 1, 1, 0.65))
+	add.call("TANGO", 104, Color.WHITE)
+	add.call("Made with Godot Engine 4.8", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Typeface: Rajdhani, Indian Type Foundry (OFL)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Thanks for playing.", 20, UI.ACC)
+	_close(v)

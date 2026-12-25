@@ -1,0 +1,230 @@
+extends Node
+## Pooled visual effects: nothing is allocated while shooting.
+
+var root: Node3D
+var cam_shake := 0.0
+var _pools := {}
+var _idx := {}
+var _tracers: Array = []
+var _decals: Array[Decal] = []
+var _di := 0
+var _flash: Array[OmniLight3D] = []
+var _fi := 0
+var _dot: Texture2D
+var _hole: Texture2D
+var _scorch: Texture2D
+
+func _ready() -> void:
+	_dot = _radial([Color(1, 1, 1, 1), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0)], [0.0, 0.45, 1.0])
+	_hole = _radial([Color(0.01, 0.01, 0.01, 1), Color(0.03, 0.03, 0.03, 0.95), Color(0.2, 0.19, 0.18, 0.5), Color(0.2, 0.19, 0.18, 0)], [0.0, 0.3, 0.45, 1.0])
+	_scorch = _radial([Color(0.01, 0.01, 0.01, 0.92), Color(0.02, 0.02, 0.02, 0.6), Color(0.03, 0.03, 0.03, 0)], [0.0, 0.5, 1.0])
+
+func _radial(cols: Array, offs: Array) -> Texture2D:
+	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+	var g := Gradient.new()
+	g.colors = PackedColorArray(cols)
+	g.offsets = PackedFloat32Array(offs)
+	for y in 64:
+		for x in 64:
+			img.set_pixel(x, y, g.sample(minf(1.0, Vector2(x - 31.5, y - 31.5).length() / 31.5)))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func clear() -> void:
+	root = null
+	_pools.clear()
+	_idx.clear()
+	_tracers.clear()
+	_decals.clear()
+	_flash.clear()
+	cam_shake = 0.0
+
+func setup(r: Node3D) -> void:
+	clear()
+	root = Node3D.new()
+	root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	r.add_child(root)
+	_pool("spark", 10, 14, 0.35, 0.035, Color(1, 0.65, 0.25), 6.0, 7.0, -14.0, 40.0, true)
+	_pool("dust", 10, 10, 0.7, 0.28, Color(0.55, 0.52, 0.48, 0.35), 0.0, 1.6, 0.5, 35.0, false)
+	_pool("blue", 6, 16, 0.4, 0.03, Color(0.3, 0.8, 1.0), 2.5, 5.0, -4.0, 180.0, true)
+	_pool("muzzle", 6, 6, 0.05, 0.1, Color(1, 0.72, 0.35), 3.0, 5.0, 0.0, 22.0, false)
+	_pool("fire", 4, 34, 0.55, 1.5, Color(1, 0.45, 0.12), 5.0, 7.5, 1.5, 180.0, false)
+	_pool("smoke", 4, 22, 2.0, 2.4, Color(0.11, 0.1, 0.1, 0.6), 0.0, 3.2, 1.2, 180.0, false)
+	_pool("debris", 6, 30, 0.9, 0.07, Color(1, 0.55, 0.2), 5.0, 13.0, -16.0, 180.0, true)
+	var tm := StandardMaterial3D.new()
+	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tm.albedo_color = Color(3.0, 2.0, 0.9, 0.85)
+	tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var tb := BoxMesh.new()
+	tb.size = Vector3(0.018, 0.018, 1.0)
+	tb.material = tm
+	for i in 24:
+		var t := MeshInstance3D.new()
+		t.mesh = tb
+		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		t.visible = false
+		root.add_child(t)
+		_tracers.append({n = t, life = 0.0})
+	for i in [0, 24, 48, 64, 96][Game.level()]:
+		var d := Decal.new()
+		d.visible = false
+		d.distance_fade_enabled = true
+		d.distance_fade_begin = 22.0
+		d.distance_fade_length = 6.0
+		root.add_child(d)
+		_decals.append(d)
+	for i in 4:
+		var l := OmniLight3D.new()
+		l.light_energy = 0.0
+		l.visible = false
+		root.add_child(l)
+		_flash.append(l)
+
+func _pool(id: String, count: int, amount: int, life: float, size: float, col: Color, energy: float, speed: float, grav: float, spread: float, streak: bool) -> void:
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0, -1)
+	pm.spread = spread
+	pm.initial_velocity_min = speed * 0.25
+	pm.initial_velocity_max = speed
+	pm.gravity = Vector3(0, grav, 0)
+	pm.damping_min = speed * 0.6
+	pm.damping_max = speed * 1.2
+	pm.scale_min = 0.5
+	pm.scale_max = 1.2
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	var c := Curve.new()
+	if streak:
+		c.add_point(Vector2(0, 1))
+		c.add_point(Vector2(1, 0.1))
+	else:
+		c.add_point(Vector2(0, 0.35))
+		c.add_point(Vector2(1, 1))
+	var ct := CurveTexture.new()
+	ct.curve = c
+	pm.scale_curve = ct
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.7), Color(1, 1, 1, 0)])
+	g.offsets = PackedFloat32Array([0.0, 0.4, 1.0])
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = _dot
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color(col.r * maxf(energy, 1.0), col.g * maxf(energy, 1.0), col.b * maxf(energy, 1.0), col.a)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	if energy > 0.0:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var qm := QuadMesh.new()
+	qm.size = Vector2(size, size)
+	qm.material = mat
+	var arr := []
+	for i in count:
+		var p := GPUParticles3D.new()
+		p.amount = amount
+		p.lifetime = life
+		p.one_shot = true
+		p.explosiveness = 1.0
+		p.emitting = false
+		p.fixed_fps = 0
+		p.process_material = pm
+		p.draw_pass_1 = qm
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.visibility_aabb = AABB(Vector3.ONE * -5, Vector3.ONE * 10)
+		root.add_child(p)
+		arr.append(p)
+	_pools[id] = arr
+	_idx[id] = 0
+
+static func facing(dir: Vector3) -> Basis:
+	return Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT)
+
+func burst(id: String, pos: Vector3, dir := Vector3.UP) -> void:
+	if root == null:
+		return
+	var arr: Array = _pools[id]
+	var p: GPUParticles3D = arr[_idx[id]]
+	_idx[id] = (_idx[id] + 1) % arr.size()
+	p.global_transform = Transform3D(facing(dir), pos)
+	p.restart()
+
+func flash(pos: Vector3, col: Color, energy: float, rng: float, t := 0.06) -> void:
+	if root == null:
+		return
+	var l := _flash[_fi]
+	_fi = (_fi + 1) % _flash.size()
+	l.global_position = pos
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng
+	l.visible = true
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, t)
+	tw.tween_property(l, "visible", false, 0.0)
+
+func tracer(from: Vector3, to: Vector3) -> void:
+	var len := from.distance_to(to)
+	if root == null or len < 1.5:
+		return
+	var best: Dictionary = _tracers[0]
+	for t: Dictionary in _tracers:
+		if t.life <= 0.0:
+			best = t
+			break
+	best.from = from
+	best.to = to
+	best.len = len
+	best.t = 0.0
+	best.life = 1.0
+	var seg := minf(5.0, len * 0.5)
+	best.seg = seg
+	var n: MeshInstance3D = best.n
+	n.global_transform = Transform3D(facing((to - from) / len).scaled_local(Vector3(1, 1, seg)), from.lerp(to, seg * 0.5 / len))
+	n.visible = true
+
+func _process(delta: float) -> void:
+	cam_shake = maxf(0.0, cam_shake - delta * maxf(1.2, cam_shake * 4.0))
+	for t: Dictionary in _tracers:
+		if t.life > 0.0:
+			t.t += delta * 260.0
+			var c: float = t.t + t.seg * 0.5
+			if c > t.len:
+				t.life = 0.0
+				t.n.visible = false
+			else:
+				t.n.global_position = (t.from as Vector3).lerp(t.to, c / t.len)
+
+func impact(pos: Vector3, n: Vector3, decal := true) -> void:
+	burst("spark", pos + n * 0.02, n)
+	burst("dust", pos + n * 0.05, n)
+	Sfx.play_at("impact%d" % (randi() % 4), pos, -10.0)
+	if decal:
+		mark(pos, n, _hole, randf_range(0.07, 0.11))
+
+func mark(pos: Vector3, n: Vector3, tex: Texture2D, size: float) -> void:
+	if root == null or _decals.is_empty():
+		return
+	var d := _decals[_di]
+	_di = (_di + 1) % _decals.size()
+	d.texture_albedo = tex
+	d.size = Vector3(size, 0.12 if size < 1.0 else 1.0, size)
+	var up := n
+	var x := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	d.global_transform = Transform3D(Basis(x, up, x.cross(up)).rotated(up, randf() * TAU), pos)
+	d.visible = true
+
+func boom(pos: Vector3) -> void:
+	burst("fire", pos + Vector3.UP * 0.3)
+	burst("smoke", pos + Vector3.UP * 0.6)
+	burst("debris", pos + Vector3.UP * 0.2)
+	flash(pos + Vector3.UP * 0.8, Color(1, 0.6, 0.25), 14.0, 14.0, 0.35)
+	mark(pos, Vector3.UP, _scorch, 3.4)
+	Sfx.play_at("explosion", pos, 8.0)
+	var c := get_viewport().get_camera_3d()
+	if c:
+		cam_shake = maxf(cam_shake, clampf(1.3 - c.global_position.distance_to(pos) / 22.0, 0.0, 1.0))

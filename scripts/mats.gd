@@ -1,0 +1,79 @@
+class_name Mats extends RefCounted
+## Shared, cached materials.
+
+static var _cache := {}
+static var _grain: ImageTexture
+
+static func release() -> void:
+	_cache.clear()
+	_grain = null
+
+static func tex(name: String, metres := 2.0, tint := Color.WHITE, rough := 1.0, metal := -1.0) -> ORMMaterial3D:
+	var key := "%s|%s|%s|%s|%s" % [name, metres, tint, rough, metal]
+	if not _cache.has(key):
+		var m := ORMMaterial3D.new()
+		var p := "res://assets/textures/%s_" % name
+		m.albedo_texture = load(p + "diff.jpg")
+		m.albedo_color = tint
+		m.orm_texture = load(p + "arm.jpg")
+		m.normal_enabled = true
+		m.normal_texture = load(p + "nor.jpg")
+		m.uv1_scale = Vector3.ONE / metres
+		m.ao_light_affect = 0.3
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m.roughness = rough
+		if metal >= 0.0:
+			m.metallic = metal
+		_cache[key] = m
+	return _cache[key]
+
+static func flat(c: Color, metallic := 0.0, rough := 0.5, grain := 0.0) -> StandardMaterial3D:
+	var key := "f%s|%s|%s|%s" % [c, metallic, rough, grain]
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.metallic = metallic
+		m.roughness = rough
+		if grain > 0.0:
+			if _grain == null:
+				var n := FastNoiseLite.new()
+				n.frequency = 0.12
+				var img := n.get_seamless_image(256, 256)
+				img.convert(Image.FORMAT_RGBA8)
+				img.bump_map_to_normal_map(3.0)
+				img.generate_mipmaps(true)
+				_grain = ImageTexture.create_from_image(img)
+			m.normal_enabled = true
+			m.normal_texture = _grain
+			m.normal_scale = grain * 0.45
+			m.uv1_scale = Vector3.ONE * 26.0
+		_cache[key] = m
+	return _cache[key]
+
+static func glow(c: Color, energy := 3.0) -> StandardMaterial3D:
+	var key := "g%s|%s" % [c, energy]
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c * 0.3
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = energy
+		m.roughness = 0.3
+		_cache[key] = m
+	return _cache[key]
+
+static func glass(c: Color, alpha := 0.18, energy := 0.0) -> StandardMaterial3D:
+	var key := "t%s|%s|%s" % [c, alpha, energy]
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(c, alpha)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.metallic = 0.2
+		m.roughness = 0.05
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if energy > 0.0:
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = energy
+		_cache[key] = m
+	return _cache[key]

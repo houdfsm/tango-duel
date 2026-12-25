@@ -1,0 +1,219 @@
+extends Node
+## Global state: settings, input map, graphics presets, scene changes.
+
+const CREDIT := "GAME CREATED BY TANGO"
+const ROUNDS := 12
+const SAVE := "user://settings.cfg"
+const QUALITY_NAMES := ["Auto", "Low", "Medium", "High", "Ultra"]
+
+enum Diff { EASY, NORMAL, HARD, INSANE }
+const DIFFS := [
+	{name = "EASY", desc = "Slow reactions, shaky aim. Good for warming up.", color = Color("5fd68b"),
+		react = 0.85, err = 6.0, settle = 2.6, turn = 3.2, dmg = 0.6, burst = 0.35, rest = 0.9, strafe = 0.35, items = 0.35, fov = 95.0, lead = 0.0, head = 0.0, nades = 0.15},
+	{name = "NORMAL", desc = "A fair fight. It heals, flanks and uses cover.", color = Color("4fb7ff"),
+		react = 0.5, err = 3.6, settle = 1.9, turn = 5.5, dmg = 0.8, burst = 0.5, rest = 0.5, strafe = 0.65, items = 0.7, fov = 115.0, lead = 0.5, head = 0.1, nades = 0.4},
+	{name = "HARD", desc = "Quick, accurate, and it throws grenades at your cover.", color = Color("ffa63d"),
+		react = 0.3, err = 2.1, settle = 1.3, turn = 9.0, dmg = 1.0, burst = 0.75, rest = 0.28, strafe = 0.9, items = 1.0, fov = 135.0, lead = 0.85, head = 0.25, nades = 0.7},
+	{name = "INSANE", desc = "Near-perfect aim. It will not wait for you.", color = Color("ff4b5c"),
+		react = 0.17, err = 1.1, settle = 0.8, turn = 15.0, dmg = 1.1, burst = 1.2, rest = 0.12, strafe = 1.0, items = 1.0, fov = 160.0, lead = 1.0, head = 0.45, nades = 0.9},
+]
+
+## action -> physical key (int) or mouse button (negative)
+const KEYS := {
+	"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT,
+	"crouch": KEY_CTRL, "reload": KEY_R, "drink": KEY_Q, "medkit": KEY_H, "barrier": KEY_E, "grenade": KEY_G,
+	"last": KEY_X, "score": KEY_TAB, "stats": KEY_F3,
+	"w1": KEY_1, "w2": KEY_2, "w3": KEY_3, "w4": KEY_4, "w5": KEY_5, "w6": KEY_6, "w7": KEY_7, "w8": KEY_8, "w9": KEY_9, "w10": KEY_0,
+	"fire": -MOUSE_BUTTON_LEFT, "ads": -MOUSE_BUTTON_RIGHT,
+}
+
+signal settings_changed
+
+var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 0, diff = 1}
+var args := {}
+var _fade: ColorRect
+var _fade_label: Label
+var _busy := false
+var font_bold: Font = load("res://assets/fonts/Rajdhani-Bold.ttf")
+var font_semi: Font = load("res://assets/fonts/Rajdhani-SemiBold.ttf")
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().auto_accept_quit = false
+	for a in OS.get_cmdline_user_args():
+		var kv := a.trim_prefix("--").split("=")
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	for a in KEYS:
+		InputMap.add_action(a)
+		var k: int = KEYS[a]
+		if k < 0:
+			var m := InputEventMouseButton.new()
+			m.button_index = -k as MouseButton
+			InputMap.action_add_event(a, m)
+		else:
+			var e := InputEventKey.new()
+			e.physical_keycode = k as Key
+			InputMap.action_add_event(a, e)
+	load_cfg()
+	for k in ["map", "diff", "quality"]:
+		if args.has(k):
+			cfg[k] = int(args[k])
+	if args.has("nodyn"):
+		cfg.dynres = false
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	add_child(layer)
+	_fade = ColorRect.new()
+	_fade.color = Color(0.02, 0.025, 0.035)
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.modulate.a = 0.0
+	layer.add_child(_fade)
+	_fade_label = Label.new()
+	_fade_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fade_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fade_label.add_theme_font_override("font", font_bold)
+	_fade_label.add_theme_font_size_override("font_size", 40)
+	_fade.add_child(_fade_label)
+	apply_window()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit()
+
+## Leaves cleanly: the scene and shared caches must be gone before the renderer shuts down.
+func quit() -> void:
+	if _busy:
+		return
+	_busy = true
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Sfx.stop_all()
+	Fx.clear()
+	if get_tree().current_scene:
+		get_tree().current_scene.queue_free()
+	for i in 3:
+		await get_tree().process_frame
+	Weapons.release()
+	Projectile._meshes.clear()
+	Mats.release()
+	for i in 3:
+		await get_tree().process_frame
+	get_tree().quit()
+
+func load_cfg() -> void:
+	var c := ConfigFile.new()
+	if c.load(SAVE) == OK:
+		for k in cfg:
+			var v: Variant = c.get_value("s", k, cfg[k])
+			if typeof(v) == typeof(cfg[k]):
+				cfg[k] = v
+	cfg.diff = clampi(cfg.diff, 0, 3)
+	cfg.quality = clampi(cfg.quality, 0, 4)
+
+func save_cfg() -> void:
+	if args.has("auto") or args.has("shot"):
+		return
+	var c := ConfigFile.new()
+	for k in cfg:
+		c.set_value("s", k, cfg[k])
+	c.save(SAVE)
+
+func set_opt(k: String, v: Variant) -> void:
+	cfg[k] = v
+	save_cfg()
+	if k in ["fullscreen", "vsync"]:
+		apply_window()
+	settings_changed.emit()
+
+func apply_window() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if args.has("win"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_size(Vector2i(int(args.get("w", "1280")), int(args.get("h", "720"))))
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if cfg.fullscreen else DisplayServer.WINDOW_MODE_MAXIMIZED)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if cfg.vsync else DisplayServer.VSYNC_DISABLED)
+
+## The FOV setting is horizontal (at 16:9), as in most shooters; the camera wants vertical.
+func vfov() -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(cfg.fov) * 0.5) * 9.0 / 16.0))
+
+func diff() -> Dictionary:
+	return DIFFS[cfg.diff]
+
+func key_label(action: String) -> String:
+	var k: int = KEYS[action]
+	if k < 0:
+		return "LMB" if k == -MOUSE_BUTTON_LEFT else "RMB"
+	if k == KEY_SPACE: return "SPACE"
+	if k == KEY_SHIFT: return "SHIFT"
+	if k == KEY_CTRL: return "CTRL"
+	if k == KEY_TAB: return "TAB"
+	if k >= KEY_0 and k <= KEY_9:
+		return str(k - KEY_0)
+	if DisplayServer.get_name() == "headless":
+		return OS.get_keycode_string(k)
+	return OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(k as Key)).to_upper()
+
+## 1 Low, 2 Medium, 3 High, 4 Ultra
+func level() -> int:
+	if cfg.quality > 0:
+		return cfg.quality
+	match RenderingServer.get_video_adapter_type():
+		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU: return 3
+		RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU: return 2
+	return 1
+
+func base_scale() -> float:
+	return [1.0, 0.55, 0.72, 1.0, 1.0][level()]
+
+func apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
+	var q := level()
+	var vp := get_viewport()
+	vp.use_occlusion_culling = not args.has("noocc")
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if q <= 2 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = base_scale()
+	vp.fsr_sharpness = 0.35
+	vp.msaa_3d = Viewport.MSAA_2X if q == 3 else (Viewport.MSAA_4X if q == 4 else Viewport.MSAA_DISABLED)
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vp.mesh_lod_threshold = [1.0, 4.0, 2.0, 1.0, 0.5][q]
+	vp.positional_shadow_atlas_size = [0, 0, 1024, 2048, 4096][q]
+	RenderingServer.directional_shadow_atlas_set_size([0, 1024, 2048, 3072, 4096][q], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([0, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q])
+	RenderingServer.positional_soft_shadow_filter_set_quality([0, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q])
+	RenderingServer.environment_glow_set_use_bicubic_upscale(q >= 3)
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW if q <= 3 else RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 40, 120)
+	if env:
+		env.glow_enabled = q >= 2
+		env.ssao_enabled = q >= 3
+		env.ssr_enabled = q >= 3
+		env.ssil_enabled = q >= 4
+		env.sdfgi_enabled = q >= 4
+		env.volumetric_fog_enabled = q >= 3
+	if sun:
+		sun.shadow_enabled = true
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q <= 3 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = [0, 32, 45, 65, 90][q]
+
+func go(scene: String, text := "") -> void:
+	if _busy:
+		return
+	_busy = true
+	_fade_label.text = text
+	var tw := create_tween()
+	tw.tween_property(_fade, "modulate:a", 1.0, 0.25)
+	await tw.finished
+	await get_tree().process_frame
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Fx.clear()
+	get_tree().change_scene_to_file(scene)
+	for i in 4:
+		await get_tree().process_frame
+	tw = create_tween()
+	tw.tween_property(_fade, "modulate:a", 0.0, 0.4)
+	_busy = false

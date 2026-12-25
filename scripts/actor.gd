@@ -1,0 +1,493 @@
+class_name Actor extends CharacterBody3D
+## Shared body for the player and the bot: movement, health, shield, arsenal, items.
+
+signal died(victim: Actor, killer: Actor, weapon: String, head: bool)
+signal hurt(amount: float, from: Vector3, shield_broke: bool)
+signal dealt(amount: float, head: bool, killed: bool, pos: Vector3, on_shield: bool)
+signal fired(w: Dictionary)
+signal switched(i: int)
+signal reloading(t: float)
+signal item_event(kind: String, phase: String)
+
+const GRAV := 21.0
+const L_WORLD := 1
+const L_ACTOR := 2
+const L_HIT := 4
+const MAX_ITEMS := {drink = 3, medkit = 2, barrier = 2, grenade = 3}
+const USE_TIME := {drink = 1.5, medkit = 2.2}
+
+var display := "BOT"
+var is_player := false
+var foe: Actor
+var hp := 100.0
+var shield := 50.0
+var dead := false
+var frozen := true
+var yaw := 0.0
+var pitch := 0.0
+var wish := Vector3.ZERO
+var want_jump := false
+var want_crouch := false
+var want_sprint := false
+var ads := false
+var crouch_f := 0.0
+var ammo: Array = []
+var cur := 0
+var prev := 8
+var items := {}
+var fire_cd := 0.0
+var reload_t := 0.0
+var equip_t := 0.0
+var use_t := 0.0
+var use_kind := ""
+var bloom := 0.0
+var slide_t := 0.0
+var recoil_debt := 0.0
+var dmg_mult := 1.0
+var last_shot := -99.0
+var step_acc := 0.0
+var stats := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0}
+var _shape: CapsuleShape3D
+var _col: CollisionShape3D
+var _hit_head: Area3D
+var _hit_body: Area3D
+var _was_floor := true
+var _fall_v := 0.0
+
+func _ready() -> void:
+	collision_layer = L_ACTOR
+	collision_mask = L_WORLD | L_ACTOR
+	floor_max_angle = deg_to_rad(50)
+	floor_snap_length = 0.35
+	_shape = CapsuleShape3D.new()
+	_shape.radius = 0.36
+	_shape.height = 1.8
+	_col = CollisionShape3D.new()
+	_col.shape = _shape
+	_col.position.y = 0.9
+	add_child(_col)
+	var s := SphereShape3D.new()
+	s.radius = 0.17
+	_hit_head = _hitbox(s, true)
+	var c := CapsuleShape3D.new()
+	c.radius = 0.29
+	c.height = 1.45
+	_hit_body = _hitbox(c, false)
+	_place_hitboxes()
+	reset_round()
+
+func _hitbox(sh: Shape3D, head: bool) -> Area3D:
+	var a := Area3D.new()
+	a.collision_layer = L_HIT
+	a.collision_mask = 0
+	a.monitoring = false
+	a.set_meta("actor", self)
+	a.set_meta("head", head)
+	var cs := CollisionShape3D.new()
+	cs.shape = sh
+	a.add_child(cs)
+	add_child(a)
+	return a
+
+func _place_hitboxes() -> void:
+	_hit_head.position.y = lerpf(1.64, 1.14, crouch_f)
+	_hit_body.position.y = lerpf(0.75, 0.55, crouch_f)
+	_hit_body.scale = Vector3(1, 1, 1)
+
+func reset_round() -> void:
+	hp = 100.0
+	shield = 50.0
+	dead = false
+	ammo.clear()
+	for w in Weapons.LIST:
+		ammo.append({mag = w.mag, res = w.res})
+	items = {drink = 2, medkit = 1, barrier = 1, grenade = 2}
+	fire_cd = 0.0
+	reload_t = 0.0
+	equip_t = 0.0
+	use_t = 0.0
+	use_kind = ""
+	bloom = 0.0
+	slide_t = 0.0
+	recoil_debt = 0.0
+	velocity = Vector3.ZERO
+	collision_layer = L_ACTOR
+	_hit_head.collision_layer = L_HIT
+	_hit_body.collision_layer = L_HIT
+	ads = false
+	wish = Vector3.ZERO
+
+func spawn(at: Transform3D) -> void:
+	global_position = at.origin
+	yaw = at.basis.get_euler().y
+	pitch = 0.0
+	reset_round()
+	reset_physics_interpolation()
+
+func weapon() -> Dictionary:
+	return Weapons.LIST[cur]
+
+func eye_h() -> float:
+	return lerpf(1.62, 1.08, crouch_f)
+
+func eye() -> Vector3:
+	return global_position + Vector3.UP * eye_h()
+
+func aim() -> Vector3:
+	return Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3.FORWARD
+
+func muzzle() -> Vector3:
+	return eye() + aim() * 0.7
+
+func busy() -> bool:
+	return use_t > 0.0
+
+func _physics_process(delta: float) -> void:
+	fire_cd = maxf(0.0, fire_cd - delta)
+	equip_t = maxf(0.0, equip_t - delta)
+	bloom = maxf(0.0, bloom - delta * 3.2)
+	if recoil_debt > 0.0:
+		var r := minf(recoil_debt, delta * (recoil_debt * 7.0 + 0.02))
+		recoil_debt -= r
+		pitch -= r
+	if reload_t > 0.0:
+		reload_t -= delta
+		if reload_t <= 0.0:
+			var a: Dictionary = ammo[cur]
+			var n := mini(int(weapon().mag) - int(a.mag), a.res)
+			a.mag += n
+			a.res -= n
+			Sfx.play_at("mag_in", eye(), -6.0)
+	if use_t > 0.0:
+		use_t -= delta
+		if use_t <= 0.0:
+			_finish_use()
+	if not dead:
+		_move(delta)
+
+func _move(delta: float) -> void:
+	var on := is_on_floor()
+	if on and not _was_floor and _fall_v < -5.0:
+		Sfx.play_at("land", global_position, -4.0)
+		landed(-_fall_v)
+	_was_floor = on
+	_fall_v = velocity.y
+	var dir := Vector3.ZERO if frozen else wish.limit_length(1.0)
+	var spd := 5.0
+	var fwd := dir.dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD)
+	var sprinting := want_sprint and fwd > 0.3 and not ads and not want_crouch and not busy()
+	if sprinting:
+		spd = 7.4
+	spd *= weapon().move
+	if ads:
+		spd *= 0.62
+	if busy():
+		spd *= 0.6
+	slide_t = maxf(0.0, slide_t - delta)
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if want_crouch and not frozen:
+		if crouch_f < 0.15 and on and flat.length() > 6.0 and slide_t <= 0.0:
+			slide_t = 0.65
+			flat = flat.normalized() * 10.5
+		spd = minf(spd, 2.7)
+	crouch_f = move_toward(crouch_f, 1.0 if want_crouch else (0.0 if _can_stand() else crouch_f), delta * 6.5)
+	_shape.height = lerpf(1.8, 1.25, crouch_f)
+	_col.position.y = _shape.height * 0.5
+	_place_hitboxes()
+	if slide_t > 0.0:
+		flat = flat.move_toward(dir * 2.0, delta * 9.0)
+	elif on:
+		flat = flat.move_toward(dir * spd, delta * (62.0 if dir != Vector3.ZERO else 48.0))
+	else:
+		flat = flat.move_toward(dir * spd, delta * 15.0)
+	velocity.x = flat.x
+	velocity.z = flat.z
+	if on:
+		if want_jump and not frozen and crouch_f < 0.6:
+			velocity.y = 7.3
+			_was_floor = false
+	else:
+		velocity.y -= GRAV * delta
+	want_jump = false
+	move_and_slide()
+	if on and slide_t <= 0.0:
+		step_acc += flat.length() * delta
+		if step_acc > (2.5 if sprinting else 1.9):
+			step_acc = 0.0
+			var vol := -20.0 if crouch_f > 0.5 else (-9.0 if sprinting else -13.0)
+			Sfx.play_at(("step%d" if is_player else "bot_step%d") % (randi() % 4), global_position, vol if is_player else vol + 7.0)
+	if global_position.y < -20.0:
+		take(999.0, null, "THE VOID", false, global_position)
+
+func landed(_v: float) -> void:
+	pass
+
+func _can_stand() -> bool:
+	if crouch_f <= 0.01:
+		return true
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.0, global_position + Vector3.UP * 1.85, L_WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+# --- arsenal ---------------------------------------------------------------
+
+func select(i: int) -> void:
+	if i == cur or dead or i < 0 or i >= Weapons.LIST.size():
+		return
+	cancel_use()
+	prev = cur
+	cur = i
+	reload_t = 0.0
+	bloom = 0.0
+	equip_t = 0.38
+	fire_cd = minf(fire_cd, 0.4)
+	Sfx.play_at("switch", eye(), -8.0)
+	switched.emit(i)
+
+func start_reload() -> void:
+	var a: Dictionary = ammo[cur]
+	var w := weapon()
+	if dead or frozen or reload_t > 0.0 or busy() or w.kind == "melee" or a.mag >= w.mag or a.res <= 0:
+		return
+	reload_t = w.reload
+	Sfx.play_at("mag_out", eye(), -6.0)
+	reloading.emit(w.reload)
+
+func spread_deg() -> float:
+	var w := weapon()
+	var s: float = w.ads if ads else w.hip
+	var v := Vector2(velocity.x, velocity.z).length()
+	var mv := clampf(v / 7.0, 0.0, 1.0) * (0.5 if ads else 1.6)
+	if not is_on_floor():
+		mv += 1.2 if ads else 2.5
+	if w.pel > 1:
+		mv *= 0.3
+	return (s + mv + bloom * (0.5 if ads else 1.0)) * lerpf(1.0, 0.7, crouch_f)
+
+func try_fire(edge: bool) -> bool:
+	var w := weapon()
+	if dead or frozen or fire_cd > 0.0 or equip_t > 0.0 or reload_t > 0.0 or (not w.auto and not edge):
+		return false
+	if busy():
+		cancel_use()
+	var a: Dictionary = ammo[cur]
+	if w.kind != "melee" and a.mag <= 0:
+		if a.res > 0:
+			start_reload()
+		elif edge:
+			Sfx.play_at("empty", eye(), -6.0)
+			fire_cd = 0.25
+		return false
+	fire_cd = 60.0 / w.rpm
+	last_shot = Time.get_ticks_msec() / 1000.0
+	stats.shots += 1
+	if is_player:
+		Sfx.play(w.snd, -5.0)
+	else:
+		Sfx.play_at(w.snd, muzzle(), 4.0)
+	if w.kind == "melee":
+		_slash(w)
+		fired.emit(w)
+		return true
+	a.mag -= 1
+	var from := eye()
+	var mz := muzzle()
+	var sp := deg_to_rad(spread_deg())
+	var b := Basis.from_euler(Vector3(pitch, yaw, 0))
+	if w.kind == "gun":
+		var hit_any := false
+		var tot := {}
+		for p in int(w.pel):
+			var th := randf() * TAU
+			var rr := sqrt(randf()) * sp
+			var d := (b * Vector3(cos(th) * tan(rr), sin(th) * tan(rr), -1.0)).normalized()
+			var h := ray(from, from + d * 160.0)
+			var end: Vector3 = h.position if h else from + d * 120.0
+			if p % 3 == 0:
+				Fx.tracer(mz, end)
+			if h:
+				var o: Object = h.collider
+				if o.has_meta("actor"):
+					var v: Actor = o.get_meta("actor")
+					var dist := from.distance_to(end)
+					var dm: float = w.dmg * lerpf(1.0, w.fall, clampf((dist - w.r0) / (w.r1 - w.r0), 0.0, 1.0))
+					var hd: bool = o.get_meta("head")
+					if hd:
+						dm *= w.head
+					if not tot.has(v):
+						tot[v] = [0.0, false, end]
+					tot[v][0] += dm
+					tot[v][1] = tot[v][1] or hd
+					hit_any = true
+				else:
+					if o.has_method("absorb"):
+						o.absorb(w.dmg)
+						Fx.burst("blue", end, h.normal)
+					else:
+						Fx.impact(end, h.normal, p < 6)
+		for v: Actor in tot:
+			_land(v, tot[v][0], tot[v][1], tot[v][2])
+		if hit_any:
+			stats.hits += 1
+	else:
+		var th := randf() * TAU
+		var d := (b * Vector3(cos(th) * tan(sp) * randf(), sin(th) * tan(sp) * randf(), -1.0)).normalized()
+		var h := ray(from, from + d * 120.0)
+		var tgt: Vector3 = h.position if h else from + d * 120.0
+		var start := mz
+		if ray(from, mz):
+			start = from + d * 0.15
+		var pr := Projectile.new()
+		pr.launch(self, w, start, (tgt - start).normalized() if start.distance_to(tgt) > 1.0 else d)
+		Fx.root.add_child(pr)
+	bloom = minf(bloom + w.bloom, 4.0)
+	if w.kind != "plasma":
+		Fx.burst("muzzle", mz, aim())
+	Fx.flash(mz, Color(1, 0.72, 0.4) if w.kind != "plasma" else Color(0.3, 0.8, 1), 2.6, 7.0)
+	var k := deg_to_rad(w.kick) * (0.75 if ads else 1.0) * lerpf(1.0, 0.75, crouch_f)
+	if is_player:
+		pitch = minf(pitch + k, 1.5)
+		yaw += k * randf_range(-0.35, 0.35)
+		recoil_debt += k * 0.75
+	fired.emit(w)
+	if a.mag <= 0 and a.res > 0 and w.mag == 1:
+		fire_cd = 0.3
+	return true
+
+func _slash(w: Dictionary) -> void:
+	await get_tree().create_timer(0.09, false).timeout
+	if dead or foe == null or foe.dead:
+		return
+	var to := foe.global_position + Vector3.UP * 1.0 - eye()
+	var flat := Vector3(to.x, 0, to.z)
+	if to.length() < w.r0 and (flat.length() < 0.7 or flat.normalized().dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD) > 0.55) and not ray(eye(), foe.eye(), L_WORLD):
+		stats.hits += 1
+		Sfx.play_at("slash_hit", foe.eye(), 0.0)
+		_land(foe, w.dmg, false, foe.global_position + Vector3.UP * 1.2)
+	else:
+		var h := ray(eye(), eye() + aim() * w.r0, L_WORLD)
+		if h:
+			if h.collider.has_method("absorb"):
+				h.collider.absorb(w.dmg)
+			Fx.impact(h.position, h.normal, false)
+
+func ray(a: Vector3, b: Vector3, mask := L_WORLD | L_HIT) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(a, b, mask, [get_rid(), _hit_head.get_rid(), _hit_body.get_rid()])
+	q.collide_with_areas = mask & L_HIT != 0
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+func _land(v: Actor, amount: float, head: bool, pos: Vector3) -> void:
+	var on_shield := v.shield > 0.0
+	Fx.burst("blue" if on_shield else "spark", pos, (eye() - pos).normalized())
+	v.take(amount * dmg_mult, self, weapon().name, head, eye())
+	if v != self:
+		stats.dmg += amount * dmg_mult
+		if head:
+			stats.heads += 1
+		dealt.emit(amount * dmg_mult, head, v.dead, pos, on_shield)
+
+func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3) -> void:
+	if dead or (frozen and from != null):
+		return
+	var broke := false
+	if shield > 0.0:
+		var s := minf(shield, amount)
+		shield -= s
+		amount -= s
+		broke = shield <= 0.0
+		Sfx.play_at("shield_break" if broke else "shield_hit", eye(), 0.0 if broke else -6.0)
+		if broke:
+			Fx.burst("blue", global_position + Vector3.UP)
+	hp -= amount
+	hurt.emit(amount, src, broke)
+	if hp <= 0.0:
+		hp = 0.0
+		dead = true
+		cancel_use()
+		collision_layer = 0
+		_hit_head.collision_layer = 0
+		_hit_body.collision_layer = 0
+		if from and from != self:
+			from.stats.kills += 1
+		died.emit(self, from, wname, head)
+
+# --- items -----------------------------------------------------------------
+
+func use(kind: String) -> void:
+	if dead or frozen or busy() or items[kind] <= 0:
+		return
+	if (kind == "drink" and shield >= 100.0) or (kind == "medkit" and hp >= 100.0):
+		return
+	reload_t = 0.0
+	use_kind = kind
+	use_t = USE_TIME[kind]
+	Sfx.play_at("drink" if kind == "drink" else "mag_out", eye(), -4.0)
+	item_event.emit(kind, "start")
+
+func cancel_use() -> void:
+	if use_t > 0.0:
+		use_t = 0.0
+		item_event.emit(use_kind, "cancel")
+		use_kind = ""
+
+func _finish_use() -> void:
+	items[use_kind] -= 1
+	if use_kind == "drink":
+		shield = minf(100.0, shield + 50.0)
+		Sfx.play_at("shield_up", eye(), -4.0)
+	else:
+		hp = minf(100.0, hp + 65.0)
+		Sfx.play_at("heal", eye(), -4.0)
+	item_event.emit(use_kind, "done")
+	use_kind = ""
+
+func place_barrier() -> bool:
+	if dead or frozen or items.barrier <= 0:
+		return false
+	var f := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	var p := global_position + f * 1.5
+	var g := ray(p + Vector3.UP * 1.2, p + Vector3.DOWN * 2.0, L_WORLD)
+	if not g:
+		return false
+	items.barrier -= 1
+	var b := Barrier.new()
+	Fx.root.add_child(b)
+	b.global_transform = Transform3D(Basis(Vector3.UP, yaw), g.position)
+	b.pop()
+	item_event.emit("barrier", "done")
+	return true
+
+func throw_grenade(vel := Vector3.ZERO) -> bool:
+	if dead or frozen or items.grenade <= 0 or busy():
+		return false
+	items.grenade -= 1
+	Sfx.play_at("pin", eye(), -4.0)
+	var d := aim()
+	if vel == Vector3.ZERO:
+		vel = d * 17.0 + Vector3.UP * 3.0 + velocity * 0.4
+	var g := Grenade.new()
+	g.thrower = self
+	Fx.root.add_child(g)
+	g.global_position = eye() + d * 0.45
+	g.reset_physics_interpolation()
+	g.linear_velocity = vel
+	g.angular_velocity = Vector3(randf_range(-9, 9), 4, randf_range(-9, 9))
+	item_event.emit("grenade", "done")
+	return true
+
+func give(kind: String) -> bool:
+	match kind:
+		"ammo":
+			for i in ammo.size():
+				var w: Dictionary = Weapons.LIST[i]
+				ammo[i].res = mini(w.res, ammo[i].res + ceili(w.res * 0.5))
+		"health":
+			if hp >= 100.0:
+				return false
+			hp = minf(100.0, hp + 40.0)
+		_:
+			if items[kind] >= MAX_ITEMS[kind]:
+				return false
+			items[kind] += 1
+	Sfx.play_at("pickup", eye(), -2.0)
+	item_event.emit(kind, "got")
+	return true

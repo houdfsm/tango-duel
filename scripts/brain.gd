@@ -35,12 +35,15 @@ var hold_t := 0.0
 var react := 0.5
 var scan := 0.0
 var scan_dir := 0.0
+var dance_t := 0.0
+var dance_roll := 1.5
 
 func setup(a: Actor, f: Actor, diff: Dictionary) -> void:
 	me = a
 	foe = f
 	d = diff
 	me.dmg_mult = d.dmg
+	me.speed_k = d.speed
 	me.hurt.connect(_on_hurt)
 	foe.fired.connect(_on_heard)
 
@@ -56,10 +59,14 @@ func new_round() -> void:
 	hold_t = 0.0
 	react = d.react
 	# A different favourite gun each round keeps the duel varied.
-	fav = [0, 1, 2, 3, 4, 5, 6, 7][randi() % 8]
+	fav = randi() % 8
+	if not me.allowed.is_empty():
+		fav = me.allowed[randi() % me.allowed.size()]
+	dance_t = 0.0
+	dance_roll = randf_range(1.0, 2.5)
 	if Game.args.has("fav"):
 		fav = int(Game.args.fav)
-	me.select(fav if randf() < 0.8 else 9)
+	me.select(fav if randf() < 0.85 or not me.allowed.is_empty() else Weapons.MELEE)
 
 func _on_hurt(_a: float, from: Vector3, _b: bool) -> void:
 	if not seen:
@@ -109,18 +116,44 @@ func _physics_process(delta: float) -> void:
 	nade_t -= delta
 	barrier_t -= delta
 	var dist := me.global_position.distance_to(foe.global_position) if seen else 99.0
+	me.alert = lost_t < 4.0
+	if _dance_off(delta, dist):
+		return
 	_weapon_choice(delta, dist)
 	_items(dist)
 	_move_logic(delta, dist)
 	_aim_and_fire(delta, dist)
+
+## If you start dancing in front of the bot, it may put the gun down and join in.
+func _dance_off(delta: float, dist: float) -> bool:
+	if dance_t > 0.0:
+		dance_t -= delta
+		me.wish = Vector3.ZERO
+		if dance_t <= 0.0 or foe.dancing < 0 or me.dancing < 0:
+			dance_t = 0.0
+			dance_roll = randf_range(4.0, 8.0)
+			me.stop_dance()
+		return dance_t > 0.0
+	if foe.dancing >= 0 and seen and dist < 30.0:
+		dance_roll -= delta
+		if dance_roll <= 0.0:
+			dance_roll = 6.0
+			if randf() < 0.65 and me.is_on_floor():
+				me.wish = Vector3.ZERO
+				me.velocity = Vector3.ZERO
+				me.cancel_use()
+				me.dance(randi() % 5)
+				dance_t = randf_range(5.0, 10.0)
+				return true
+	return false
 
 func _weapon_choice(delta: float, dist: float) -> void:
 	wpn_t -= delta
 	var a: Dictionary = me.ammo[me.cur]
 	var w := me.weapon()
 	if w.kind != "melee" and a.mag <= 0:
-		if seen and dist < 9.0 and w.reload > 1.0 and me.ammo[8].mag > 0 and me.cur != 8 and me.reload_t <= 0.0:
-			me.select(8)
+		if seen and dist < 9.0 and w.reload > 1.0 and me.can_use(Weapons.PISTOL) and me.ammo[Weapons.PISTOL].mag > 0 and me.cur != Weapons.PISTOL and me.reload_t <= 0.0:
+			me.select(Weapons.PISTOL)
 			wpn_t = 2.0
 			return
 		me.start_reload()
@@ -134,16 +167,18 @@ func _weapon_choice(delta: float, dist: float) -> void:
 	var bs := -99.0
 	for i in Weapons.LIST.size():
 		var q: Dictionary = Weapons.LIST[i]
-		if q.kind == "melee":
+		if not me.can_use(i):
+			continue
+		if q.kind == "melee" and me.allowed.is_empty():
 			if r > 3.5 or me.hp < 40.0:
 				continue
-		elif me.ammo[i].mag + me.ammo[i].res <= 0:
+		elif q.kind != "melee" and me.ammo[i].mag + me.ammo[i].res <= 0:
 			continue
 		var s := -absf(log(maxf(r, 1.0) / q.best)) * 1.6 + randf() * 0.5
 		if i == fav: s += 1.1
 		if i == me.cur: s += 0.5
 		if q.kind == "rocket" and r < 6.0: s -= 5.0
-		if q.id == "pistol": s -= 0.7
+		if q.id == "m1911": s -= 0.7
 		if s > bs:
 			bs = s
 			best = i
@@ -204,8 +239,9 @@ func _move_logic(delta: float, dist: float) -> void:
 	if seen:
 		strafe_t -= delta
 		if strafe_t <= 0.0:
-			strafe_t = randf_range(0.35, 1.3)
-			strafe = -strafe if randf() < 0.75 else strafe
+			# people pause between steps; the easier the bot, the longer it stands still
+			strafe_t = randf_range(0.6, 1.8)
+			strafe = (-1.0 if randf() < 0.5 else 1.0) if randf() < 0.45 + 0.5 * d.strafe else 0.0
 			if randf() < 0.12 * d.strafe and dist < 14.0:
 				me.want_jump = true
 		var to := (foe.global_position - at)
@@ -226,7 +262,7 @@ func _move_logic(delta: float, dist: float) -> void:
 			mv = to + side * 0.25
 			me.want_sprint = true
 		if _blocked(mv):
-			strafe = -strafe
+			strafe = -strafe if strafe != 0.0 else 1.0
 			mv = -side * float(d.strafe) + to * fb * 0.4
 			if _blocked(mv):
 				_go(foe.global_position)

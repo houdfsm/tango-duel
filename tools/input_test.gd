@@ -22,6 +22,7 @@ func _init() -> void:
 	var game: Node = root.get_node("Game")
 	game.args["shot"] = "."   # never writes the user's settings
 	game.args.erase("shot_go")
+	game.cfg.mode = 0
 	var m: Node = load("res://scenes/match.tscn").instantiate()
 	game.args.erase("shot")
 	root.add_child(m)
@@ -55,12 +56,21 @@ func _init() -> void:
 		await tap("fire", 3)
 		var w: Dictionary = p.weapon()
 		ok("weapon %s" % w.name, p.cur == i and (w.kind == "melee" or p.ammo[i].mag < mag))
-		if w.id == "ar":
+		if w.id == "ak47":
 			await tap("reload", 2)
 			ok("reload starts", p.reload_t > 0.0)
 			await ticks(140)
 			ok("reload fills", p.ammo[i].mag == w.mag, p.ammo[i])
 		await ticks(40)
+	await ticks(40)
+	await tap("dance", 2)
+	ok("dance starts", p.dancing >= 0 and p.body.visible and p.body.emote != "", p.body.emote)
+	await tap("w3", 2)
+	ok("number key changes the move", p.dancing == 2)
+	await ticks(60)
+	await tap("fwd", 10)
+	ok("walking stops the dance", p.dancing < 0)
+	await ticks(30)
 	p.shield = 10.0
 	await tap("drink", 2)
 	await ticks(110)
@@ -74,6 +84,25 @@ func _init() -> void:
 	await tap("grenade", 2)
 	ok("grenade thrown", p.items.grenade == 1)
 	await ticks(150)
+	await ticks(60)   # land after the grenade blast
+	# aim assist: a near miss bends onto the body, a clear miss does not
+	for x in get_nodes_in_group("barrier"): x.queue_free()
+	p.select(0)
+	b.global_position = p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 0.05, -4)
+	await ticks(3)
+	p.pitch = -0.1
+	var y0: float = p.yaw
+	p.yaw = y0 + 0.09
+	game.cfg.assist = 1
+	var near: float = p.shot_dir(p.weapon()).angle_to(p.aim())
+	game.cfg.assist = 0
+	var off: float = p.shot_dir(p.weapon()).angle_to(p.aim())
+	game.cfg.assist = 1
+	p.yaw = y0 + 0.4
+	var far: float = p.shot_dir(p.weapon()).angle_to(p.aim())
+	p.yaw = y0
+	ok("aim assist", near > 0.002 and off < 0.0001 and far < 0.0001, [near, off, far])
+	ok("low spread", p.spread_deg() < 1.0, p.spread_deg())
 	# line the bot up and shoot it
 	for x in get_nodes_in_group("barrier"): x.queue_free()
 	b.global_position = p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0, 0.05, -4)

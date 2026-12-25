@@ -77,3 +77,21 @@ static func glass(c: Color, alpha := 0.18, energy := 0.0) -> StandardMaterial3D:
 			m.emission_energy_multiplier = energy
 		_cache[key] = m
 	return _cache[key]
+
+## Scanned-style material with its own colour, normal and AO/roughness/metal maps (guns and fighters).
+static func skin(path: String, rough := 1.0, tint := Color.WHITE) -> Material:
+	var key := "s%s|%s|%s" % [path, rough, tint]
+	if not _cache.has(key):
+		var m := ORMMaterial3D.new()
+		var c := path + "_c.jpg"
+		m.albedo_texture = load(c if ResourceLoader.exists(c) else path + "_c.png")
+		m.albedo_color = tint
+		if ResourceLoader.exists(path + "_orm.jpg"):
+			m.orm_texture = load(path + "_orm.jpg")
+			m.normal_enabled = true
+			m.normal_texture = load(path + "_n.jpg")
+			m.ao_light_affect = 0.4
+		m.roughness = rough
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_cache[key] = m
+	return _cache[key]

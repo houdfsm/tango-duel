@@ -8,10 +8,12 @@ var _i3 := 0
 var _i2 := 0
 var _music: AudioStreamPlayer
 var _amb: AudioStreamPlayer
+var _dance: AudioStreamPlayer
+var _music_db := -6.0
 
 const NAMES := ["ar", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "plasma", "rocket", "explosion", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
 	"step0", "step1", "step2", "step3", "bot_step0", "bot_step1", "bot_step2", "bot_step3", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
-	"drink", "shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music"]
+	"drink", "shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -37,6 +39,7 @@ func _ready() -> void:
 		_p2.append(p)
 	_music = _looper("music", "Music")
 	_amb = _looper("amb_wind", "SFX")
+	_dance = _looper("dance", "SFX")
 	Game.settings_changed.connect(volumes)
 	volumes()
 
@@ -56,9 +59,10 @@ func _loop(n: String) -> AudioStream:
 	return s
 
 func stop_all() -> void:
-	for p in _p2 + _p3 + [_music, _amb]:
+	for p in _p2 + _p3 + [_music, _amb, _dance]:
 		p.stop()
 	if _music.finished.is_connected(_music.play):
+		_dance.finished.disconnect(_dance.play)
 		_music.finished.disconnect(_music.play)
 		_amb.finished.disconnect(_amb.play)
 
@@ -67,11 +71,24 @@ func volumes() -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(Game.cfg.music, 0.0001)))
 
 func music(on: bool, db := -6.0) -> void:
+	_music_db = db
 	_music.volume_db = db
 	if on and not _music.playing:
 		_music.play()
 	elif not on:
 		_music.stop()
+
+## The dance track takes over from the score while anybody is dancing.
+func dance(on: bool) -> void:
+	if on == _dance.playing:
+		return
+	if on:
+		_dance.volume_db = -11.0
+		_dance.play()
+		_music.volume_db = -60.0
+	else:
+		_dance.stop()
+		_music.volume_db = _music_db
 
 func ambience(n: String, db := -14.0) -> void:
 	_amb.stop()

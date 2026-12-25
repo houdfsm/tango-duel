@@ -1,0 +1,47 @@
+TANGO DUEL - GAME CREATED BY TANGO
+Work by other people that is used in this game
+===============================================
+
+Characters and motion-captured animations
+  Microsoft Rocketbox Avatar Library - https://github.com/microsoft/Microsoft-Rocketbox
+  Used under the MIT License (full text at the end of this file).
+  Changes: textures resized and repacked, animations trimmed to loops.
+
+Weapons (all CC0 1.0, public domain)
+  AK-47, MP5, MAC-10, M14, M700, M1911: "Classic Weapons Pack" by Stein Indie - https://stein-indie.itch.io/classic-weapons-pack
+  M4A1, pump shotgun, frag grenade: "Free CC0 Guns & Explosives Pack" by 3dmodelscc0 - https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack
+  RPG-7: "Low Poly RPG7" on OpenGameArt - https://opengameart.org/content/low-poly-rpg7
+
+Katana, textures, skies and props
+  Poly Haven - https://polyhaven.com (CC0 1.0)
+
+Font
+  Rajdhani by Indian Type Foundry (SIL Open Font License 1.1, see assets/fonts/OFL.txt in the source code)
+
+Engine
+  Godot Engine - https://godotengine.org/license (MIT)
+
+-----------------------------------------------
+Microsoft Rocketbox Avatar Library
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -19,6 +19,22 @@ const USE_TIME := {drink = 1.5, medkit = 2.2}
 var display := "BOT"
 var is_player := false
 var foe: Actor
+var foes: Array[Actor] = []
+var size := 1.0
+var big_head := 1.0
+var alert := false
+var body: Fighter
+var brain: Brain
+var team := 0
+var dancing := -1             # index into Fighter.DANCES
+var max_hp := 100.0
+var start_shield := 50.0
+var grav_k := 1.0
+var speed_k := 1.0
+var jump_k := 1.0
+var dance_heal := 0.0
+var allowed: Array = []       # empty = every weapon
+var inf_ammo := false
 var hp := 100.0
 var shield := 50.0
 var dead := false
@@ -50,6 +66,8 @@ var stats := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0}
 var _shape: CapsuleShape3D
 var _col: CollisionShape3D
 var _hit_head: Area3D
+var _head_shape: SphereShape3D
+var _body_shape: CapsuleShape3D
 var _hit_body: Area3D
 var _was_floor := true
 var _fall_v := 0.0
@@ -60,20 +78,15 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(50)
 	floor_snap_length = 0.35
 	_shape = CapsuleShape3D.new()
-	_shape.radius = 0.36
-	_shape.height = 1.8
 	_col = CollisionShape3D.new()
 	_col.shape = _shape
 	_col.position.y = 0.9
 	add_child(_col)
-	var s := SphereShape3D.new()
-	s.radius = 0.17
-	_hit_head = _hitbox(s, true)
-	var c := CapsuleShape3D.new()
-	c.radius = 0.29
-	c.height = 1.45
-	_hit_body = _hitbox(c, false)
-	_place_hitboxes()
+	_head_shape = SphereShape3D.new()
+	_hit_head = _hitbox(_head_shape, true)
+	_body_shape = CapsuleShape3D.new()
+	_hit_body = _hitbox(_body_shape, false)
+	resize(size, big_head)
 	reset_round()
 
 func _hitbox(sh: Shape3D, head: bool) -> Area3D:
@@ -89,15 +102,33 @@ func _hitbox(sh: Shape3D, head: bool) -> Area3D:
 	add_child(a)
 	return a
 
+## Giant, tiny and big-headed fighters: colliders and hitboxes follow the model.
+func resize(k: float, head := 1.0) -> void:
+	size = k
+	big_head = head
+	_shape.radius = minf(0.36 * k, 0.46)
+	_shape.height = 1.8 * k
+	_col.position.y = 0.9 * k
+	_head_shape.radius = 0.17 * k * head
+	_body_shape.height = 1.45 * k
+	_body_shape.radius = 0.29 * k
+	_place_hitboxes()
+
+func head_pos() -> Vector3:
+	if body and body.head_fresh():
+		return global_position + body.head_off
+	return global_position + Vector3.UP * (lerpf(1.64, 1.24, crouch_f) + (big_head - 1.0) * 0.12) * size
+
 func _place_hitboxes() -> void:
-	_hit_head.position.y = lerpf(1.64, 1.14, crouch_f)
-	_hit_body.position.y = lerpf(0.75, 0.55, crouch_f)
-	_hit_body.scale = Vector3(1, 1, 1)
+	_hit_head.global_position = head_pos()
+	_hit_body.position.y = lerpf(0.75, 0.56, crouch_f) * size
+	_body_shape.height = lerpf(1.45, 1.1, crouch_f) * size
 
 func reset_round() -> void:
-	hp = 100.0
-	shield = 50.0
+	hp = max_hp
+	shield = start_shield
 	dead = false
+	stop_dance()
 	ammo.clear()
 	for w in Weapons.LIST:
 		ammo.append({mag = w.mag, res = w.res})
@@ -128,13 +159,34 @@ func weapon() -> Dictionary:
 	return Weapons.LIST[cur]
 
 func eye_h() -> float:
-	return lerpf(1.62, 1.08, crouch_f)
+	return lerpf(1.62, 1.12, crouch_f) * size
 
 func eye() -> Vector3:
 	return global_position + Vector3.UP * eye_h()
 
 func aim() -> Vector3:
 	return Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3.FORWARD
+
+## Where a shot goes before spread. The player overrides this with aim assist.
+func shot_dir(_w: Dictionary) -> Vector3:
+	return aim()
+
+func can_use(i: int) -> bool:
+	return allowed.is_empty() or i in allowed
+
+func dance(i: int) -> void:
+	if dead or busy():
+		return
+	dancing = i
+	reload_t = 0.0
+	if body:
+		body.dance(Fighter.DANCES[i][0])
+
+func stop_dance() -> void:
+	if dancing >= 0:
+		dancing = -1
+		if body:
+			body.stop_emote()
 
 func muzzle() -> Vector3:
 	return eye() + aim() * 0.7
@@ -156,12 +208,18 @@ func _physics_process(delta: float) -> void:
 			var a: Dictionary = ammo[cur]
 			var n := mini(int(weapon().mag) - int(a.mag), a.res)
 			a.mag += n
-			a.res -= n
+			if not inf_ammo:
+				a.res -= n
 			Sfx.play_at("mag_in", eye(), -6.0)
 	if use_t > 0.0:
 		use_t -= delta
 		if use_t <= 0.0:
 			_finish_use()
+	if dancing >= 0:
+		if Vector2(velocity.x, velocity.z).length() > 1.2 or dead:
+			stop_dance()
+		elif dance_heal > 0.0:
+			hp = minf(max_hp, hp + dance_heal * delta)
 	if not dead:
 		_move(delta)
 
@@ -178,7 +236,7 @@ func _move(delta: float) -> void:
 	var sprinting := want_sprint and fwd > 0.3 and not ads and not want_crouch and not busy()
 	if sprinting:
 		spd = 7.4
-	spd *= weapon().move
+	spd *= weapon().move * speed_k
 	if ads:
 		spd *= 0.62
 	if busy():
@@ -189,9 +247,9 @@ func _move(delta: float) -> void:
 		if crouch_f < 0.15 and on and flat.length() > 6.0 and slide_t <= 0.0:
 			slide_t = 0.65
 			flat = flat.normalized() * 10.5
-		spd = minf(spd, 2.7)
+		spd = minf(spd, 2.7 * speed_k)
 	crouch_f = move_toward(crouch_f, 1.0 if want_crouch else (0.0 if _can_stand() else crouch_f), delta * 6.5)
-	_shape.height = lerpf(1.8, 1.25, crouch_f)
+	_shape.height = lerpf(1.8, 1.25, crouch_f) * size
 	_col.position.y = _shape.height * 0.5
 	_place_hitboxes()
 	if slide_t > 0.0:
@@ -204,10 +262,10 @@ func _move(delta: float) -> void:
 	velocity.z = flat.z
 	if on:
 		if want_jump and not frozen and crouch_f < 0.6:
-			velocity.y = 7.3
+			velocity.y = 7.3 * jump_k
 			_was_floor = false
 	else:
-		velocity.y -= GRAV * delta
+		velocity.y -= GRAV * grav_k * delta
 	want_jump = false
 	move_and_slide()
 	if on and slide_t <= 0.0:
@@ -225,15 +283,16 @@ func landed(_v: float) -> void:
 func _can_stand() -> bool:
 	if crouch_f <= 0.01:
 		return true
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.0, global_position + Vector3.UP * 1.85, L_WORLD)
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * size, global_position + Vector3.UP * 1.85 * size, L_WORLD)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 # --- arsenal ---------------------------------------------------------------
 
 func select(i: int) -> void:
-	if i == cur or dead or i < 0 or i >= Weapons.LIST.size():
+	if i == cur or dead or i < 0 or i >= Weapons.LIST.size() or not can_use(i):
 		return
 	cancel_use()
+	stop_dance()
 	prev = cur
 	cur = i
 	reload_t = 0.0
@@ -252,16 +311,17 @@ func start_reload() -> void:
 	Sfx.play_at("mag_out", eye(), -6.0)
 	reloading.emit(w.reload)
 
+## Cone in degrees. Bullets go where you point; moving, jumping and long bursts cost a little.
 func spread_deg() -> float:
 	var w := weapon()
 	var s: float = w.ads if ads else w.hip
 	var v := Vector2(velocity.x, velocity.z).length()
-	var mv := clampf(v / 7.0, 0.0, 1.0) * (0.5 if ads else 1.6)
-	if not is_on_floor():
-		mv += 1.2 if ads else 2.5
+	var mv := clampf(v / 7.0, 0.0, 1.0) * (0.06 if ads else 0.3)
+	if not is_on_floor() and grav_k > 0.9:
+		mv += 0.4 if ads else 0.8
 	if w.pel > 1:
-		mv *= 0.3
-	return (s + mv + bloom * (0.5 if ads else 1.0)) * lerpf(1.0, 0.7, crouch_f)
+		mv *= 0.5
+	return (s + mv + bloom * (0.35 if ads else 1.0)) * lerpf(1.0, 0.7, crouch_f)
 
 func try_fire(edge: bool) -> bool:
 	var w := weapon()
@@ -269,6 +329,7 @@ func try_fire(edge: bool) -> bool:
 		return false
 	if busy():
 		cancel_use()
+	stop_dance()
 	var a: Dictionary = ammo[cur]
 	if w.kind != "melee" and a.mag <= 0:
 		if a.res > 0:
@@ -281,9 +342,9 @@ func try_fire(edge: bool) -> bool:
 	last_shot = Time.get_ticks_msec() / 1000.0
 	stats.shots += 1
 	if is_player:
-		Sfx.play(w.snd, -5.0)
+		Sfx.play(w.snd, -5.0, w.pit)
 	else:
-		Sfx.play_at(w.snd, muzzle(), 4.0)
+		Sfx.play_at(w.snd, muzzle(), 4.0, w.pit)
 	if w.kind == "melee":
 		_slash(w)
 		fired.emit(w)
@@ -292,7 +353,7 @@ func try_fire(edge: bool) -> bool:
 	var from := eye()
 	var mz := muzzle()
 	var sp := deg_to_rad(spread_deg())
-	var b := Basis.from_euler(Vector3(pitch, yaw, 0))
+	var b := Fx.facing(shot_dir(w))
 	if w.kind == "gun":
 		var hit_any := false
 		var tot := {}
@@ -339,15 +400,16 @@ func try_fire(edge: bool) -> bool:
 		var pr := Projectile.new()
 		pr.launch(self, w, start, (tgt - start).normalized() if start.distance_to(tgt) > 1.0 else d)
 		Fx.root.add_child(pr)
-	bloom = minf(bloom + w.bloom, 4.0)
-	if w.kind != "plasma":
-		Fx.burst("muzzle", mz, aim())
-	Fx.flash(mz, Color(1, 0.72, 0.4) if w.kind != "plasma" else Color(0.3, 0.8, 1), 2.6, 7.0)
+	bloom = minf(bloom + w.bloom, 1.1)
+	Fx.burst("muzzle", mz, aim())
+	Fx.flash(mz, Color(1, 0.72, 0.4), 2.6, 7.0)
 	var k := deg_to_rad(w.kick) * (0.75 if ads else 1.0) * lerpf(1.0, 0.75, crouch_f)
 	if is_player:
+		# the view climbs a little and settles back on target by itself
+		k *= 0.6
 		pitch = minf(pitch + k, 1.5)
-		yaw += k * randf_range(-0.35, 0.35)
-		recoil_debt += k * 0.75
+		yaw += k * randf_range(-0.2, 0.2)
+		recoil_debt += k * 0.92
 	fired.emit(w)
 	if a.mag <= 0 and a.res > 0 and w.mag == 1:
 		fire_cd = 0.3
@@ -355,20 +417,23 @@ func try_fire(edge: bool) -> bool:
 
 func _slash(w: Dictionary) -> void:
 	await get_tree().create_timer(0.09, false).timeout
-	if dead or foe == null or foe.dead:
+	if dead:
 		return
-	var to := foe.global_position + Vector3.UP * 1.0 - eye()
-	var flat := Vector3(to.x, 0, to.z)
-	if to.length() < w.r0 and (flat.length() < 0.7 or flat.normalized().dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD) > 0.55) and not ray(eye(), foe.eye(), L_WORLD):
-		stats.hits += 1
-		Sfx.play_at("slash_hit", foe.eye(), 0.0)
-		_land(foe, w.dmg, false, foe.global_position + Vector3.UP * 1.2)
-	else:
-		var h := ray(eye(), eye() + aim() * w.r0, L_WORLD)
-		if h:
-			if h.collider.has_method("absorb"):
-				h.collider.absorb(w.dmg)
-			Fx.impact(h.position, h.normal, false)
+	for f: Actor in foes:
+		if f.dead:
+			continue
+		var to := f.global_position + Vector3.UP * f.size - eye()
+		var flat := Vector3(to.x, 0, to.z)
+		if to.length() < w.r0 + 0.3 * f.size and (flat.length() < 0.7 or flat.normalized().dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD) > 0.5) and not ray(eye(), f.eye(), L_WORLD):
+			stats.hits += 1
+			Sfx.play_at("slash_hit", f.eye(), 0.0)
+			_land(f, w.dmg, false, f.global_position + Vector3.UP * 1.2 * f.size)
+			return
+	var h := ray(eye(), eye() + aim() * w.r0, L_WORLD)
+	if h:
+		if h.collider.has_method("absorb"):
+			h.collider.absorb(w.dmg)
+		Fx.impact(h.position, h.normal, false)
 
 func ray(a: Vector3, b: Vector3, mask := L_WORLD | L_HIT) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(a, b, mask, [get_rid(), _hit_head.get_rid(), _hit_body.get_rid()])
@@ -376,6 +441,8 @@ func ray(a: Vector3, b: Vector3, mask := L_WORLD | L_HIT) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 func _land(v: Actor, amount: float, head: bool, pos: Vector3) -> void:
+	if v.team == team and v != self:
+		return
 	var on_shield := v.shield > 0.0
 	Fx.burst("blue" if on_shield else "spark", pos, (eye() - pos).normalized())
 	v.take(amount * dmg_mult, self, weapon().name, head, eye())
@@ -398,6 +465,7 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3) -
 		if broke:
 			Fx.burst("blue", global_position + Vector3.UP)
 	hp -= amount
+	stop_dance()
 	hurt.emit(amount, src, broke)
 	if hp <= 0.0:
 		hp = 0.0
@@ -415,9 +483,10 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3) -
 func use(kind: String) -> void:
 	if dead or frozen or busy() or items[kind] <= 0:
 		return
-	if (kind == "drink" and shield >= 100.0) or (kind == "medkit" and hp >= 100.0):
+	if (kind == "drink" and shield >= 100.0) or (kind == "medkit" and hp >= max_hp):
 		return
 	reload_t = 0.0
+	stop_dance()
 	use_kind = kind
 	use_t = USE_TIME[kind]
 	Sfx.play_at("drink" if kind == "drink" else "mag_out", eye(), -4.0)
@@ -435,7 +504,7 @@ func _finish_use() -> void:
 		shield = minf(100.0, shield + 50.0)
 		Sfx.play_at("shield_up", eye(), -4.0)
 	else:
-		hp = minf(100.0, hp + 65.0)
+		hp = minf(max_hp, hp + 65.0)
 		Sfx.play_at("heal", eye(), -4.0)
 	item_event.emit(use_kind, "done")
 	use_kind = ""
@@ -481,9 +550,9 @@ func give(kind: String) -> bool:
 				var w: Dictionary = Weapons.LIST[i]
 				ammo[i].res = mini(w.res, ammo[i].res + ceili(w.res * 0.5))
 		"health":
-			if hp >= 100.0:
+			if hp >= max_hp:
 				return false
-			hp = minf(100.0, hp + 40.0)
+			hp = minf(max_hp, hp + 40.0)
 		_:
 			if items[kind] >= MAX_ITEMS[kind]:
 				return false

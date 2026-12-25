@@ -38,6 +38,14 @@ func _init() -> void:
 	for i in 4:
 		ok("arena %d" % i, press(["SUNSTONE", "NEON", "FROSTLINE", "RUST"][i]))
 		await wait(0.3)
+	for i in 4:
+		ok("mode %d" % i, press(["GUN GAME", "SURVIVAL", "PARTY", "DUEL"][i]) and game.cfg.mode == [1, 2, 3, 0][i])
+	ok("maker's name on the main screen", root.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "TANGO" and l.is_visible_in_tree()))
+	press("SETTINGS")
+	for i in 3:
+		press(["Low", "Normal", "High"][i])
+		ok("graphics %d" % (i + 1), game.level() == i + 1)
+	press("BACK")
 	ok("difficulty", press("HARD") and game.cfg.diff == 2)
 	ok("fight", press("FIGHT"))
 	ok("match goes live", await until(func() -> bool: return current_scene != null and current_scene.get("live") == true))

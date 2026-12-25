@@ -1,14 +1,26 @@
 extends Node3D
-## One full 12-round duel.
+## One game, in any mode: rounds, respawns, waves, scoring and the end screen.
 
 var ROUND_TIME := float(Game.args.get("rt", "120"))
 var arena: Arena
 var player: Player
-var bot: Actor
-var robot: Robot
+var bot: Actor               # the (first) opponent
 var brain: Brain
+var bots: Array[Actor] = []
+var mode := 0
+var rule := {}
+var bag: Array = []
+var wave := 0
+var kills := 0
+var points := 0
+var to_spawn: Array = []
+var _spawn_t := 0.0
+var _streak := 0
+var _last_kill := -99.0
+var _style_t := 0.0
+var _potato_t := 0.0
+var _pace := 1.0             # normal game speed for this round
 var brain2: Brain          # only for --auto self-play tests
-var robot2: Robot
 var hud: Hud
 var ui: CanvasLayer
 var score := [0, 0]
@@ -25,6 +37,9 @@ var _frames: PackedFloat32Array = []
 var _shot_t := 0.0
 var _shot_n := 0
 var _run := 0.0
+var _show_cam: Camera3D
+var _show_at := Vector3.ZERO
+var _show_yaw := 0.0
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
@@ -33,18 +48,20 @@ func _ready() -> void:
 	Fx.setup(self)
 	Sfx.music(true, -20.0)
 	Sfx.ambience("amb_city" if Game.cfg.map in [0, 2] else "amb_wind", -16.0)
+	mode = Game.cfg.mode
 	player = Player.new()
 	add_child(player)
-	bot = Actor.new()
-	bot.display = Game.diff().name + " BOT"
-	add_child(bot)
+	var pb := Fighter.new(player, "swat")
+	pb.first_person = true
+	add_child(pb)
+	pb.set_ghost(true)
+	for i in (4 if mode == Modes.SURVIVAL else 1):
+		_add_bot(i)
+	bot = bots[0]
+	brain = bot.brain
 	player.foe = bot
-	bot.foe = player
-	robot = Robot.new(bot, Color(1.0, 0.3, 0.1))
-	add_child(robot)
 	for p: Pickup in arena.pickups:
-		p.fighters = [player, bot]
-	brain = _brain(bot, player, Game.diff())
+		p.fighters = [player] + bots
 	if Game.args.has("auto"):
 		player.control = false
 		brain2 = _brain(player, bot, Game.DIFFS[int(Game.args.get("diff2", Game.cfg.diff))])
@@ -55,7 +72,6 @@ func _ready() -> void:
 	hud.p = player
 	ui.add_child(hud)
 	player.died.connect(_on_died)
-	bot.died.connect(_on_died)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	Game.settings_changed.connect(_on_settings)
 	if not Game.args.has("auto"):
@@ -63,8 +79,9 @@ func _ready() -> void:
 	# Build every weapon now so the first switch never stutters.
 	for i in Weapons.LIST.size():
 		player._show(i)
-		robot.hold(i)
+		for b in bots: b.body.hold(i)
 	player._show(player.cur)
+	for b in bots: b.body.hold(b.cur)
 	Engine.time_scale = float(Game.args.get("speed", "1"))
 	# The navigation map syncs in the background; wait until paths resolve.
 	for i in 120:
@@ -74,13 +91,34 @@ func _ready() -> void:
 		arena.find_spots()
 		if arena.spots.size() > 10:
 			break
-	for b in [brain, brain2]:
+	for b: Brain in bots.map(func(q: Actor) -> Brain: return q.brain) + [brain2]:
 		if b:
 			b.map_rid = get_world_3d().navigation_map
 			b.spots = arena.spots
 	if Game.args.has("auto"):
 		print("SPOTS ", arena.spots.size(), " MESHES ", arena.mesh_total, " POLYS ", arena.nav.navigation_mesh.get_polygon_count())
-	_play()
+	match mode:
+		Modes.GUN_GAME: _play_gun_game()
+		Modes.SURVIVAL: _play_survival()
+		_: _play()
+
+func _add_bot(i: int) -> void:
+	var b := Actor.new()
+	b.display = "BOT" if mode == Modes.SURVIVAL else Game.diff().name + " BOT"
+	b.team = 1
+	add_child(b)
+	var f := Fighter.new(b, "soldier")
+	add_child(f)
+	f.outline(Color(1.0, 0.16, 0.08), 0.55 if Game.cfg.outline else 0.0)
+	b.foe = player
+	b.foes = [player]
+	player.foes.append(b)
+	bots.append(b)
+	b.brain = _brain(b, player, Game.diff())
+	b.died.connect(_on_died)
+
+func rounds() -> int:
+	return Modes.PARTY_ROUNDS if mode == Modes.PARTY else Game.ROUNDS
 
 func _brain(a: Actor, f: Actor, d: Dictionary) -> Brain:
 	var b := Brain.new()
@@ -111,14 +149,17 @@ func _wait(t: float) -> void:
 	await get_tree().create_timer(t, false, true).timeout
 
 func _play() -> void:
-	while round_i < int(Game.args.get("rounds", str(Game.ROUNDS))):
+	while round_i < int(Game.args.get("rounds", str(rounds()))):
 		round_i += 1
 		_begin_round()
-		var last := round_i == Game.ROUNDS
+		var last := round_i == rounds()
 		for n in [3, 2, 1]:
-			hud.announce(str(n), "FINAL ROUND" if last else "ROUND %d OF %d" % [round_i, Game.ROUNDS], Hud.W, 1.0)
+			if rule.has("name"):
+				hud.announce(rule.name, rule.desc, Color("c77dff"), 1.0)
+			else:
+				hud.announce(str(n), "FINAL ROUND" if last else "ROUND %d OF %d" % [round_i, rounds()], Hud.W, 1.0)
 			Sfx.play("beep", -6.0)
-			await _wait(0.85)
+			await _wait(0.85 if rule.is_empty() else 1.1)
 		hud.announce("FIGHT!", "", Hud.ORG, 0.8)
 		Sfx.play("go", -4.0)
 		live = true
@@ -126,11 +167,19 @@ func _play() -> void:
 		bot.frozen = false
 		while live:
 			await get_tree().physics_frame
-		await _wait(3.2)
+		await _wait(3.8)
 	_finish()
 
 func _begin_round() -> void:
 	time_left = ROUND_TIME
+	if mode == Modes.PARTY:
+		if bag.is_empty():
+			bag = Modes.RULES.duplicate()
+			bag.shuffle()
+		rule = bag.pop_back()
+		if Game.args.has("rule"):
+			rule = Modes.RULES[int(Game.args.rule)]
+	_apply_rule()
 	var flip := round_i % 2
 	for b in get_tree().get_nodes_in_group("barrier"):
 		b.queue_free()
@@ -142,37 +191,295 @@ func _begin_round() -> void:
 	bot.spawn(pool[1 - flip])
 	player.frozen = true
 	bot.frozen = true
-	robot.revive()
+	player.body.revive()
+	bot.body.revive()
 	for p: Pickup in arena.pickups:
 		p.reset()
 	brain.new_round()
 	if brain2:
 		brain2.new_round()
 
+## Puts the current party rule on both fighters (an empty rule means a normal fight).
+func _apply_rule() -> void:
+	_pace = rule.get("time", 1.0)
+	for a: Actor in [player, bot]:
+		a.grav_k = rule.get("grav", 1.0)
+		a.jump_k = rule.get("jump", 1.0)
+		a.dance_heal = rule.get("heal", 0.0)
+		a.allowed = Modes.ids(rule.get("only", []))
+		a.inf_ammo = rule.has("only")
+		a.body.silly = rule.has("silly")
+		a.speed_k = rule.get("speed", 1.0)
+	bot.speed_k *= float(Game.diff().speed) * float(rule.get("bot_speed", 1.0))
+	bot.max_hp = rule.get("bot_hp", 100.0)
+	bot.dmg_mult = Game.diff().dmg * float(rule.get("dmg", 1.0))
+	player.dmg_mult = rule.get("dmg", 1.0)
+	bot.resize(rule.get("bot_size", 1.0), rule.get("head", 1.0))
+	if rule.has("only") and not Game.args.has("auto"):
+		player.cur = player.allowed[0]
+		player._show(player.cur)
+		player.body.hold(player.cur)
+	Engine.time_scale = float(Game.args.get("speed", "1")) * _pace
+
+# --- gun game ------------------------------------------------------------------
+
+func _countdown(title: String) -> void:
+	for n in [3, 2, 1]:
+		hud.announce(str(n), title, Hud.W, 1.0)
+		Sfx.play("beep", -6.0)
+		await _wait(0.85)
+	hud.announce("FIGHT!", "", Hud.ORG, 0.8)
+	Sfx.play("go", -4.0)
+	live = true
+
+func _arm(a: Actor, level: int) -> void:
+	a.allowed = Modes.ids([Modes.LADDER[clampi(level, 0, 9)]])
+	a.reload_t = 0.0
+	if a.cur != a.allowed[0]:
+		a.select(a.allowed[0])
+
+func _play_gun_game() -> void:
+	round_i = 1
+	time_left = 600.0
+	_begin_round()
+	time_left = 600.0
+	for a: Actor in [player, bot]:
+		a.inf_ammo = true
+		_arm(a, 0)
+	await _countdown("FIRST TO 10 KILLS, ONE WEAPON EACH")
+	player.frozen = false
+	bot.frozen = false
+	while live:
+		await get_tree().physics_frame
+	await _wait(2.5)
+	_finish()
+
+func _gun_game_kill(v: Actor, killer: Actor) -> void:
+	var side := 0 if v == bot else 1
+	if killer == null or killer == v:
+		var me := 1 - side
+		score[me] = maxi(0, score[me] - 1)
+		if me == 0: hud.say("OOPS, ONE WEAPON BACK", Hud.RED)
+	else:
+		score[side] += 1
+		if score[side] >= Modes.LADDER.size():
+			live = false
+			hud.announce("KATANA FINISH!" if side == 0 else "THE BOT GOT THERE FIRST", "%d  -  %d" % score, Hud.BLUE if side == 0 else Hud.RED, 2.6)
+			Sfx.play("win" if side == 0 else "lose", -6.0)
+			return
+		_arm(killer, score[side])
+		if side == 0:
+			hud.say("LEVEL UP: " + killer.weapon().name, Hud.ORG)
+			Sfx.play("pickup", -2.0)
+	await _wait(2.4)
+	if live:
+		_respawn(v)
+		v.inf_ammo = true
+		_arm(v, score[0 if v == player else 1])
+
+## Brings a fighter back at the spot farthest from the enemy.
+func _respawn(v: Actor) -> void:
+	var foe := v.foe
+	var best: Transform3D = arena.spawns[0]
+	var bd := -1.0
+	for t: Transform3D in arena.spawns:
+		var d := t.origin.distance_to(foe.global_position)
+		if d > bd:
+			bd = d
+			best = t
+	for i in 12:
+		if arena.spots.is_empty(): break
+		var p: Vector3 = arena.spots[randi() % arena.spots.size()]
+		var d := p.distance_to(foe.global_position) + randf() * 8.0
+		if d > bd:
+			bd = d
+			var to := foe.global_position - p
+			best = Transform3D(Basis(Vector3.UP, atan2(-to.x, -to.z)), p + Vector3.UP * 0.05)
+	v.spawn(best)
+	v.body.revive()
+	v.frozen = false
+	if v.brain:
+		v.brain.new_round()
+
+# --- survival --------------------------------------------------------------------
+
+const KINDS := {
+	grunt = {name = "SOLDIER", size = 1.0, hp = 60.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
+	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 35.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
+	giant = {name = "GIANT", size = 1.45, hp = 260.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
+	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 60.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
+}
+
+func _play_survival() -> void:
+	_begin_round()
+	for b in bots:
+		_park(b)
+	while not player.dead:
+		wave += 1
+		round_i = wave
+		to_spawn.clear()
+		for i in mini(2 + wave, 16):
+			var k := "grunt"
+			if wave >= 2 and i % 3 == 2: k = "tiny"
+			if wave >= 4 and i % 5 == 4: k = "rocketeer"
+			to_spawn.append(k)
+		if wave >= 3: to_spawn.append("giant")
+		if wave >= 7: to_spawn.append("giant")
+		await _countdown("WAVE %d   /   %d ENEMIES" % [wave, to_spawn.size()])
+		player.frozen = false
+		_spawn_t = 0.0
+		while not player.dead and (not to_spawn.is_empty() or alive() > 0):
+			await get_tree().physics_frame
+		if player.dead:
+			break
+		points += wave * 250
+		player.hp = minf(player.max_hp, player.hp + 50.0)
+		player.shield = minf(100.0, player.shield + 50.0)
+		for k: String in Actor.MAX_ITEMS:
+			player.items[k] = mini(Actor.MAX_ITEMS[k], player.items[k] + 1)
+		for i in player.ammo.size():
+			player.ammo[i].res = Weapons.LIST[i].res
+		hud.announce("WAVE %d CLEARED" % wave, "+%d POINTS   /   TIME FOR A DANCE?  PRESS %s" % [wave * 250, Game.key_label("dance")], Hud.GRN, 3.4)
+		Sfx.play("win", -8.0)
+		await _wait(4.5)
+	live = false
+	hud.announce("WASTED", "YOU REACHED WAVE %d" % wave, Hud.RED, 3.0)
+	Sfx.play("lose", -8.0)
+	await _wait(3.4)
+	_finish()
+
+func alive() -> int:
+	return bots.filter(func(b: Actor) -> bool: return not b.dead).size()
+
+func _park(b: Actor) -> void:
+	b.dead = true
+	b.frozen = true
+	b.collision_layer = 0
+	b._hit_head.collision_layer = 0
+	b._hit_body.collision_layer = 0
+	b.body.visible = false
+	b.velocity = Vector3.ZERO
+
+func _survival_tick(delta: float) -> void:
+	_spawn_t -= delta
+	if _spawn_t > 0.0 or to_spawn.is_empty() or player.dead:
+		return
+	if alive() >= clampi(1 + wave / 2, 1, 4):
+		return
+	for b in bots:
+		if not b.dead or not b.get_meta("free", true):
+			continue
+		_spawn_t = 1.2
+		var kind: String = to_spawn.pop_front()
+		var k: Dictionary = KINDS[kind]
+		b.set_meta("kind", kind)
+		b.display = k.name
+		b.max_hp = k.hp
+		b.start_shield = 0.0
+		b.allowed = Modes.ids(k.only)
+		b.inf_ammo = true
+		b.resize(k.size, 1.0)
+		_respawn(b)
+		b.items = {drink = 0, medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
+		b.dmg_mult = Game.diff().dmg * k.dmg
+		b.speed_k = Game.diff().speed * k.speed
+		# they know roughly where you are, so the action never dries up
+		b.brain.last_pos = player.global_position
+		b.brain.lost_t = 1.0
+		Fx.burst("blue", b.global_position + Vector3.UP)
+		return
+
+func _survival_kill(v: Actor, killer: Actor, head: bool) -> void:
+	if v == player:
+		return
+	if killer == player:
+		kills += 1
+		points += int(KINDS[v.get_meta("kind", "grunt")].pts) + (50 if head else 0)
+	v.set_meta("free", false)
+	await _wait(3.0)
+	if is_instance_valid(v):
+		v.body.visible = false
+		v.set_meta("free", true)
+
 func _physics_process(delta: float) -> void:
 	if Game.args.has("diag"):
 		_diag(delta)
 	if Game.args.has("look"):
 		_look()
-	if live:
+	if not live:
+		return
+	if mode == Modes.SURVIVAL:
+		time_left = 0.0
+		_survival_tick(delta)
+		var near := 1e9
+		for b in bots:
+			if not b.dead and b.global_position.distance_to(player.global_position) < near:
+				near = b.global_position.distance_to(player.global_position)
+				player.foe = b
+				if brain2: brain2.foe = b
+	else:
 		time_left -= delta
 		if time_left <= 0.0:
-			var a := player.hp + player.shield
-			var b := bot.hp + bot.shield
-			_end_round(0 if a > b else (1 if b > a else 2), "TIME UP")
+			if mode == Modes.GUN_GAME:
+				live = false
+			else:
+				var a := player.hp + player.shield
+				var b := bot.hp + bot.shield
+				_end_round(0 if a > b else (1 if b > a else 2), "TIME UP")
+	if rule.has("potato"):
+		_potato_t -= delta
+		if _potato_t <= 0.0:
+			_potato_t = 2.0
+			for a: Actor in [player, bot]:
+				a.items.grenade = mini(3, a.items.grenade + 1)
+			bot.brain.nade_t = minf(bot.brain.nade_t, 1.0)
+	# dancing right after a kill is worth points
+	if _style_t > 0.0:
+		_style_t -= delta
+		if player.dancing >= 0:
+			_style_t = 0.0
+			points += 100
+			hud.say("STYLE POINTS +100", Color("c77dff"))
+			Sfx.play("pickup", -4.0)
 
 func _on_died(v: Actor, killer: Actor, w: String, head: bool) -> void:
-	if v == bot:
-		robot.shatter((bot.global_position - player.global_position).normalized())
-		Sfx.play_at("explosion", bot.global_position, -4.0, 1.5)
+	var from := killer.global_position if killer and killer != v else v.global_position - v.velocity
+	var push := (v.global_position - from).normalized()
+	v.body.die(push if push.is_finite() and push.length() > 0.1 else Vector3.UP)
 	var self_k := killer == null or killer == v
-	var tag := "  (HEADSHOT)" if head else ""
+	var jokes: Array = Modes.JOKES_HEAD if head else Modes.JOKES
+	var col := Hud.RED if v == player else Hud.BLUE
+	var who := "YOU" if v == player else v.display
 	if self_k:
-		hud.kill("%s  X  %s" % [v.display, w], Hud.RED if v == player else Hud.BLUE)
+		hud.kill("%s  X  %s" % [who, w], col)
 	else:
-		hud.kill("%s   [%s]   %s%s" % [killer.display, w, v.display, tag], Hud.BLUE if killer == player else Hud.RED)
-	if live:
-		_end_round(1 if v == player else 0, w)
+		hud.kill("%s   [%s]   %s%s" % [killer.display, w, who, "  (HEADSHOT)" if head else ""], col)
+	if v != player:
+		hud.say((jokes[randi() % jokes.size()] as String % v.display).to_upper(), Hud.W)
+	if killer == player and v != player:
+		var now := Time.get_ticks_msec() * 0.001
+		_streak = _streak + 1 if now - _last_kill < 6.0 else 1
+		_last_kill = now
+		_style_t = 4.0
+		if _streak >= 2:
+			hud.say(["", "", "DOUBLE KILL", "TRIPLE KILL", "ABSOLUTE MENACE"][mini(_streak, 4)], Hud.ORG)
+			Sfx.play("airhorn", -9.0)
+	elif killer and killer != v and killer.brain and randf() < 0.75:
+		_gloat(killer)
+	if not live:
+		return
+	match mode:
+		Modes.GUN_GAME: _gun_game_kill(v, killer)
+		Modes.SURVIVAL: _survival_kill(v, killer, head)
+		_: _end_round(1 if v == player else 0, w)
+
+## The winner dances over you.
+func _gloat(b: Actor) -> void:
+	await _wait(0.9)
+	if is_instance_valid(b) and not b.dead and player.dead:
+		b.wish = Vector3.ZERO
+		b.velocity = Vector3.ZERO
+		b.dance(randi() % 6)
 
 func _end_round(winner: int, how: String) -> void:
 	if not live:
@@ -185,7 +492,7 @@ func _end_round(winner: int, how: String) -> void:
 		print("ROUND %d winner=%s by=%s t=%.1f hp=%d/%d fps=%d" % [round_i, ["P", "B", "draw"][winner], how, ROUND_TIME - time_left, player.hp, bot.hp, Engine.get_frames_per_second()])
 	else:
 		Engine.time_scale = 0.35
-		create_tween().set_ignore_time_scale(true).tween_property(Engine, "time_scale", 1.0, 0.9).set_delay(0.35)
+		create_tween().set_ignore_time_scale(true).tween_property(Engine, "time_scale", _pace, 0.9).set_delay(0.35)
 	hud.announce(["ROUND WON", "ROUND LOST", "ROUND DRAWN"][winner], "%d  -  %d" % score, [Hud.BLUE, Hud.RED, Hud.W][winner], 2.8)
 	Sfx.play(["win", "lose", "beep"][winner], -8.0)
 	await _wait(1.0)
@@ -202,32 +509,48 @@ func _finish() -> void:
 			return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.visible = false
+	Engine.time_scale = float(Game.args.get("speed", "1"))
 	var win: bool = score[0] > score[1]
 	var draw: bool = score[0] == score[1]
+	var surv := mode == Modes.SURVIVAL
+	var record := false
+	if surv:
+		win = wave > 3
+		draw = false
+		record = wave > int(Game.cfg.best_wave)
+		if record:
+			Game.set_opt("best_wave", wave)
+	_party(win or draw)
 	Sfx.play("win" if win else "lose", -4.0)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(UI.dim())
-	var p := UI.panel(40)
+	var p := UI.panel(34)
 	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(560, 0)
+	v.custom_minimum_size = Vector2(500, 0)
 	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
 	var add := func(t: String, sz: int, c: Color, b := true) -> void:
 		var l := UI.label(t, sz, c, b)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)
-	add.call("DRAW" if draw else ("VICTORY" if win else "DEFEAT"), 84, Hud.W if draw else (Hud.BLUE if win else Hud.RED))
-	add.call("%d  -  %d" % score, 54, Hud.W)
-	add.call("%s   /   %s bot   /   %d rounds" % [Arena.MAPS[Game.cfg.map].name, Game.diff().name.capitalize(), history.size()], 19, Color(1, 1, 1, 0.6), false)
+	if surv:
+		add.call("WAVE %d" % wave, 84, Hud.BLUE if win else Hud.RED)
+		add.call("%d POINTS" % points, 50, Hud.W)
+		add.call("NEW RECORD!" if record else "Best: wave %d" % Game.cfg.best_wave, 24, Hud.ORG if record else Color(1, 1, 1, 0.6))
+	else:
+		add.call("DRAW" if draw else ("VICTORY" if win else "DEFEAT"), 84, Hud.W if draw else (Hud.BLUE if win else Hud.RED))
+		add.call("%d  -  %d" % score, 54, Hud.W)
+	add.call("%s   /   %s   /   %s" % [Modes.LIST[mode].name.capitalize(), Arena.MAPS[Game.cfg.map].name.capitalize(), Game.diff().name.capitalize()], 19, Color(1, 1, 1, 0.6), false)
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 40)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var a: Dictionary = player.stats
-	var b: Dictionary = bot.stats
+	var b := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0}
+	for q in bots:
+		for k: String in b: b[k] += q.stats[k]
 	var acc := func(q: Dictionary) -> String: return "%d%%" % roundi(100.0 * q.hits / maxi(1, q.shots))
-	for r: Array in [["", "YOU", "BOT"], ["Kills", a.kills, b.kills], ["Damage", roundi(a.dmg), roundi(b.dmg)], ["Accuracy", acc.call(a), acc.call(b)], ["Headshots", a.heads, b.heads]]:
+	for r: Array in [["", "YOU", "BOTS" if surv else "BOT"], ["Kills", a.kills, b.kills], ["Damage", roundi(a.dmg), roundi(b.dmg)], ["Accuracy", acc.call(a), acc.call(b)], ["Headshots", a.heads, b.heads]]:
 		for i in 3:
 			var l := UI.label(str(r[i]), 22, [Color(0.75, 0.8, 0.86), Hud.BLUE, Hud.RED][i], i > 0)
 			l.custom_minimum_size.x = 110
@@ -238,10 +561,46 @@ func _finish() -> void:
 	add.call(Game.CREDIT, 24, UI.ACC)
 	v.add_child(UI.button("REMATCH", func() -> void: Game.go("res://scenes/match.tscn", "REMATCH"), true))
 	v.add_child(UI.button("MAIN MENU", func() -> void: Game.go("res://scenes/menu.tscn")))
-	root.add_child(UI.centered(p))
+	var c := UI.centered(p)
+	c.anchor_right = 0.5
+	root.add_child(c)
 	ui.add_child(root)
 
+## End of the game: the winner dances, the loser has to clap.
+func _party(you_won: bool) -> void:
+	var at: Transform3D = arena.spawns[0]
+	for a: Actor in [player, bot]:
+		a.resize(1.0)
+		a.max_hp = 100.0
+	var side := at.basis * Vector3(-1.3, 0, 0.6)
+	var star: Actor = player if you_won else bot
+	var other: Actor = bot if you_won else player
+	for b in bots:
+		if b != bot: _park(b)
+	star.spawn(at)
+	other.spawn(Transform3D(at.basis.rotated(Vector3.UP, -0.5), at.origin + side))
+	player.control = false
+	for a: Actor in [player, bot]:
+		a.frozen = true
+		a.body.first_person = false
+		a.body.revive()
+		if a.brain: a.brain.set_physics_process(false)
+	if brain2: brain2.set_physics_process(false)
+	star.dance(randi() % 5)
+	other.dance(6)
+	_show_cam = Camera3D.new()
+	_show_cam.fov = 48.0
+	_show_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_show_cam)
+	_show_cam.make_current()
+	_show_at = at.origin
+	_show_yaw = at.basis.get_euler().y
+
 func _on_settings() -> void:
+	for b in bots:
+		b.body.outline(Color(1.0, 0.16, 0.08), 0.55 if Game.cfg.outline else 0.0)
+	if player.body.ghost:
+		player.body.set_ghost(true)
 	Game.apply_graphics(arena.env, arena.sun)
 
 func _input(e: InputEvent) -> void:
@@ -289,6 +648,14 @@ func _resume() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _process(delta: float) -> void:
+	var party := player.dancing >= 0
+	for b in bots:
+		party = party or b.dancing >= 0
+	Sfx.dance(party)
+	if _show_cam:
+		var a := _show_yaw + PI + sin(Time.get_ticks_msec() * 0.0004) * 0.5
+		_show_cam.position = _show_at + Vector3(sin(a) * 3.9, 1.3, cos(a) * 3.9)
+		_show_cam.basis = Basis.looking_at((_show_at + Vector3.UP * 1.0 - _show_cam.position).normalized().rotated(Vector3.UP, 0.3), Vector3.UP)
 	gpu_ms = lerpf(gpu_ms, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), 0.1)
 	_dynamic_res(delta)
 	if Game.args.has("shot"):
@@ -308,8 +675,8 @@ func _dynamic_res(delta: float) -> void:
 	var vp := get_viewport()
 	var s := vp.scaling_3d_scale
 	var top := Game.base_scale()
-	if gpu_ms > 15.5 and s > 0.5:
-		vp.scaling_3d_scale = maxf(0.5, s - 0.08)
+	if gpu_ms > 15.5 and s > Game.min_scale():
+		vp.scaling_3d_scale = maxf(Game.min_scale(), s - 0.08)
 	elif gpu_ms < 11.0 and s < top:
 		vp.scaling_3d_scale = minf(top, s + 0.05)
 

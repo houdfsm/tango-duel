@@ -61,13 +61,33 @@ static func centered(child: Control) -> CenterContainer:
 	c.add_child(child)
 	return c
 
+## A row of buttons where exactly one is chosen.
+static func choice(names: Array, cur: int, cb: Callable) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 5)
+	var all: Array[Button] = []
+	var paint := func(k: int) -> void:
+		for j in all.size():
+			var on := j == k
+			all[j].add_theme_stylebox_override("normal", sb(ACC if on else Color(0.1, 0.125, 0.17, 0.92), Color(1, 1, 1, 0.1), 1, 4, 6))
+			all[j].add_theme_color_override("font_color", INK if on else Color(0.8, 0.84, 0.9))
+	for i in names.size():
+		var b := button(names[i], func() -> void:
+			paint.call(i)
+			cb.call(i), false, 19)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		all.append(b)
+		h.add_child(b)
+	paint.call(cur)
+	return h
+
 static func settings(on_close: Callable) -> Control:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim())
 	var p := panel()
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 7)
 	v.custom_minimum_size = Vector2(620, 0)
 	p.add_child(v)
 	v.add_child(label("SETTINGS", 38, ACC))
@@ -79,23 +99,15 @@ static func settings(on_close: Callable) -> Control:
 		c.custom_minimum_size.x = 310
 		h.add_child(c)
 		v.add_child(h)
-	var q := HBoxContainer.new()
-	q.add_theme_constant_override("separation", 4)
-	var qb: Array[Button] = []
-	for i in Game.QUALITY_NAMES.size():
-		var b := button(Game.QUALITY_NAMES[i], func() -> void:
-			Game.set_opt("quality", i)
-			for j in qb.size():
-				qb[j].modulate = Color.WHITE if j == i else Color(1, 1, 1, 0.45), false, 17)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for s in ["normal", "hover", "pressed"]:
-			b.get_theme_stylebox(s).content_margin_left = 4
-			b.get_theme_stylebox(s).content_margin_right = 4
-		b.modulate = Color.WHITE if i == Game.cfg.quality else Color(1, 1, 1, 0.45)
-		qb.append(b)
-		q.add_child(b)
-	row.call("Graphics quality", q)
-	for t: Array in [["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Invert mouse Y", "invert"]]:
+	var qd := label(Game.QUALITY_DESC[Game.level()], 16, Color(0.7, 0.75, 0.82), false)
+	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	qd.custom_minimum_size = Vector2(620, 42)
+	row.call("Graphics", choice(["Low", "Normal", "High"], Game.level() - 1, func(i: int) -> void:
+		Game.set_opt("quality", i + 1)
+		qd.text = Game.QUALITY_DESC[i + 1]))
+	v.add_child(qd)
+	row.call("Aim assist", choice(["Off", "Normal", "Strong"], Game.cfg.assist, func(i: int) -> void: Game.set_opt("assist", i)))
+	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Invert mouse Y", "invert"]]:
 		var c := CheckButton.new()
 		c.button_pressed = Game.cfg[t[1]]
 		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))

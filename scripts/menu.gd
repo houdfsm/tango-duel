@@ -8,9 +8,12 @@ var main: Control
 var _t := 0.0
 var _maps: Array[Button] = []
 var _diffs: Array[Button] = []
+var _modes: Array[Button] = []
 var _desc: Label
+var _mode_desc: Label
+var _show_t := 5.0
 var _dummy: Actor
-var _robot: Robot
+var _robot: Fighter
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -54,15 +57,25 @@ func _load_map() -> void:
 	add_child(_dummy)
 	var at: Transform3D = arena.spawns[0]
 	_dummy.spawn(at)
-	_robot = Robot.new(_dummy, Color(1.0, 0.3, 0.1))
+	_robot = Fighter.new(_dummy, "swat")
 	add_child(_robot)
-	_robot.hold([0, 3, 5, 4][Game.cfg.map])
+	_dummy.cur = [0, 1, 4, 5][Game.cfg.map]
+	_robot.hold(_dummy.cur)
 	_t = 0.0
 
 func _process(delta: float) -> void:
 	if cam == null or _dummy == null:
 		return
 	_t += delta
+	# the fighter shows off a dance now and then
+	_show_t -= delta
+	if _show_t <= 0.0:
+		if _dummy.dancing >= 0:
+			_dummy.stop_dance()
+			_show_t = randf_range(4.0, 7.0)
+		else:
+			_dummy.dance(randi() % 6)
+			_show_t = randf_range(7.0, 11.0)
 	var o := _dummy.global_position
 	var a := _dummy.yaw + PI + 0.42 + sin(_t * 0.22) * 0.32
 	cam.position = o + Vector3(sin(a) * 2.7, 1.25 + sin(_t * 0.17) * 0.12, cos(a) * 2.7)
@@ -95,23 +108,27 @@ func _build() -> void:
 	var title := UI.label("TANGO DUEL", 86, Color.WHITE)
 	title.add_theme_constant_override("line_spacing", -10)
 	v.add_child(title)
-	v.add_child(UI.label("1 VS 1   /   12 ROUNDS   /   " + Game.CREDIT, 20, UI.ACC))
+	v.add_child(UI.label("4 GAME MODES   /   10 WEAPONS   /   4 ARENAS", 20, UI.ACC))
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
-	v.add_child(UI.label("ARENA", 18, Color(1, 1, 1, 0.6)))
-	var gm := GridContainer.new()
-	gm.columns = 2
-	gm.add_theme_constant_override("h_separation", 8)
-	gm.add_theme_constant_override("v_separation", 8)
-	v.add_child(gm)
-	for i in Arena.MAPS.size():
-		var mp: Dictionary = Arena.MAPS[i]
-		var b := UI.button(mp.name + "\n" + mp.sub, func() -> void: _pick_map(i), false, 19)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(284, 62)
-		_maps.append(b)
-		gm.add_child(b)
+	var line := func(title: String, names: Array, pick: Callable, into: Array[Button]) -> void:
+		v.add_child(UI.label(title, 18, Color(1, 1, 1, 0.6)))
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 8)
+		v.add_child(r)
+		for i in names.size():
+			var b := UI.button(names[i], func() -> void: pick.call(i), false, 17)
+			b.custom_minimum_size = Vector2(138, 44)
+			for st in ["normal", "hover", "pressed"]:
+				b.get_theme_stylebox(st).content_margin_left = 4
+				b.get_theme_stylebox(st).content_margin_right = 4
+			into.append(b)
+			r.add_child(b)
+	line.call("GAME MODE", Modes.LIST.map(func(q: Dictionary) -> String: return q.name), _pick_mode, _modes)
+	_mode_desc = UI.label("", 18, Color(0.85, 0.88, 0.93), false)
+	v.add_child(_mode_desc)
+	line.call("ARENA", Arena.MAPS.map(func(q: Dictionary) -> String: return q.name), _pick_map, _maps)
 	v.add_child(UI.label("BOT DIFFICULTY", 18, Color(1, 1, 1, 0.6)))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
@@ -134,10 +151,35 @@ func _build() -> void:
 		var b := UI.button(t[0], t[1], false, 20)
 		b.custom_minimum_size = Vector2(138, 42)
 		r.add_child(b)
+	_credit_card()
 	_mark()
 	play.grab_focus()
 
+## The maker's name, big, in the corner of the main screen.
+func _credit_card() -> void:
+	var p := PanelContainer.new()
+	var sb := UI.sb(Color(UI.INK, 0.82), UI.ACC, 0, 6, 22)
+	sb.border_width_left = 6
+	p.add_theme_stylebox_override("panel", sb)
+	p.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_right = -40
+	p.offset_bottom = -34
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -14)
+	p.add_child(v)
+	v.add_child(UI.label("THIS GAME WAS CREATED BY", 20, Color(1, 1, 1, 0.75)))
+	v.add_child(UI.label("TANGO", 88, UI.ACC))
+	main.add_child(p)
+
 func _mark() -> void:
+	for i in _modes.size():
+		_sel(_modes[i], i == Game.cfg.mode, Modes.LIST[i].col)
+	_mode_desc.text = Modes.LIST[Game.cfg.mode].desc
+	if Game.cfg.mode == Modes.SURVIVAL and Game.cfg.best_wave > 0:
+		_mode_desc.text += "  Best: wave %d." % Game.cfg.best_wave
 	for i in _maps.size():
 		_sel(_maps[i], i == Game.cfg.map, Arena.MAPS[i].col)
 	for i in _diffs.size():
@@ -145,7 +187,7 @@ func _mark() -> void:
 	_desc.text = Game.diff().desc
 
 func _sel(b: Button, on: bool, c: Color) -> void:
-	b.add_theme_stylebox_override("normal", UI.sb(Color(c.darkened(0.68), 0.95) if on else Color(0.1, 0.125, 0.17, 0.85), c if on else Color(1, 1, 1, 0.1), 2 if on else 1))
+	b.add_theme_stylebox_override("normal", UI.sb(Color(c.darkened(0.68), 0.95) if on else Color(0.1, 0.125, 0.17, 0.85), c if on else Color(1, 1, 1, 0.1), 2 if on else 1, 4, 4))
 	b.add_theme_color_override("font_color", c.lightened(0.45) if on else Color(0.78, 0.82, 0.88))
 
 func _pick_map(i: int) -> void:
@@ -155,6 +197,11 @@ func _pick_map(i: int) -> void:
 	Game.save_cfg()
 	_mark()
 	_load_map()
+
+func _pick_mode(i: int) -> void:
+	Game.cfg.mode = i
+	Game.save_cfg()
+	_mark()
 
 func _pick_diff(i: int) -> void:
 	Game.cfg.diff = i
@@ -186,7 +233,7 @@ func _controls() -> void:
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 36)
 	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "CTRL while sprinting"],
-		["Reload", K.call("reload")], ["Weapons", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Render stats", "F3"], ["Pause", "ESC"]]:
+		["Reload", K.call("reload")], ["Weapons", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Dance (1 - 8 picks the move)", K.call("dance")], ["Render stats", "F3"], ["Pause", "ESC"]]:
 		var a := UI.label(r[0], 21, Color(0.78, 0.82, 0.88), false)
 		a.custom_minimum_size.x = 300
 		g.add_child(a)
@@ -203,6 +250,8 @@ func _credits() -> void:
 	add.call("GAME CREATED BY", 22, Color(1, 1, 1, 0.65))
 	add.call("TANGO", 104, Color.WHITE)
 	add.call("Made with Godot Engine 4.8", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Characters and dances: Microsoft Rocketbox (MIT)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Weapons: Stein Indie, 3dmodelscc0, OpenGameArt RPG-7 (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Typeface: Rajdhani, Indian Type Foundry (OFL)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Thanks for playing.", 20, UI.ACC)

@@ -20,11 +20,11 @@ func _ready() -> void:
 	add_child(_vis)
 	match kind:
 		"drink":
-			var b := Robot.make_bottle("drink")
+			var b := Props.bottle("drink")
 			b.scale = Vector3.ONE * 1.8
 			_vis.add_child(b)
 		"medkit", "health":
-			var b := Robot.make_bottle("medkit")
+			var b := Props.bottle("medkit")
 			b.scale = Vector3.ONE * 1.8
 			_vis.add_child(b)
 		"ammo":

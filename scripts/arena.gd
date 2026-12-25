@@ -178,7 +178,9 @@ func lamp(x: float, y: float, z: float, c: Color, e: float, r: float, shadow := 
 		l.light_energy = e
 		l.omni_range = r
 		l.omni_attenuation = 1.3
-		l.shadow_enabled = shadow and Game.level() >= 3
+		if shadow:
+			l.add_to_group("shadow_lamp")
+			l.shadow_opacity = 0.55
 		l.distance_fade_enabled = true
 		l.distance_fade_begin = 40.0
 		l.distance_fade_length = 10.0
@@ -269,6 +271,7 @@ func ground(mat: Material) -> void:
 
 func particles(amount: int, life: float, vel: Vector3, size: Vector2, col: Color, area: Vector3, spread: float) -> void:
 	var p := GPUParticles3D.new()
+	p.add_to_group("weather")
 	p.amount = amount
 	p.lifetime = life
 	p.preprocess = life
@@ -644,7 +647,7 @@ func _neon() -> void:
 	twin = false
 	item("drink", 0, 3.6, 0)
 	item("ammo", 0, 0.05, 2.4)
-	particles([0, 350, 700, 1400, 2200][Game.level()], 0.9, Vector3(0.6, -14, 0.3), Vector2(0.008, 0.55), Color(0.6, 0.72, 1.0, 0.22), Vector3(13, 1, 13), 1.0)
+	particles(1800, 0.9, Vector3(0.6, -14, 0.3), Vector2(0.008, 0.55), Color(0.6, 0.72, 1.0, 0.22), Vector3(13, 1, 13), 1.0)
 
 func _frost() -> void:
 	sky("kloofendal_overcast_puresky", 0.0, 0.8, 1.0, Vector3(-0.62, -0.5, 0.5), Color(1.0, 0.93, 0.85), 1.9, Color(0.55, 0.63, 0.75), 0.008, 0.78)
@@ -726,4 +729,4 @@ func _frost() -> void:
 	item("barrier", 2.0, 0, -14.0)
 	twin = false
 	item("drink", 0, 3.6, 0)
-	particles([0, 250, 550, 1100, 1800][Game.level()], 6.0, Vector3(0.9, -1.9, 0.5), Vector2(0.035, 0.035), Color(1, 1, 1, 0.8), Vector3(14, 6, 14), 18.0)
+	particles(1500, 6.0, Vector3(0.9, -1.9, 0.5), Vector2(0.035, 0.035), Color(1, 1, 1, 0.8), Vector3(14, 6, 14), 18.0)

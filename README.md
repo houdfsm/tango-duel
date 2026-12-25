@@ -1,12 +1,14 @@
 # Tango Duel
 
-**A 1 vs 1 arena shooter for Windows. You against a bot, 12 rounds. Game created by Tango.**
+**An arena shooter for Windows: you against bots, with realistic weapons, human fighters, four game modes and a lot of dancing. Game created by Tango.**
 
 ![Main menu](docs/menu.jpg)
 
-| Rust Harbor | Sunstone Ruins |
+| Survival: giants and tiny samurai | Party: big heads |
 |---|---|
-| ![](docs/harbor.jpg) | ![](docs/ruins.jpg) |
+| ![](docs/survival.jpg) | ![](docs/party.jpg) |
+| **Dance, and the bot may join in** | **Rust Harbor** |
+| ![](docs/dance.jpg) | ![](docs/harbor.jpg) |
 | **Neon District** | **Frostline Bunker** |
 | ![](docs/neon.jpg) | ![](docs/frost.jpg) |
 
@@ -21,7 +23,7 @@ Click **More info**, then **Run anyway**.
 
 The first launch takes about 15 seconds while the graphics card prepares its shaders. After that it takes a few seconds.
 
-**You need:** Windows 10 or 11 (64-bit), a graphics card with Vulkan support (Intel, AMD or NVIDIA), 4 GB of RAM, and about 300 MB of disk space.
+**You need:** Windows 10 or 11 (64-bit), a graphics card with Vulkan support (Intel, AMD or NVIDIA), 4 GB of RAM, and about 500 MB of disk space.
 
 ## Controls
 
@@ -40,23 +42,55 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 | Medkit (+65 health) | H |
 | Deploy shield wall | E |
 | Throw grenade | G |
+| Dance | T, then 1 to 8 to change the move. Walk or shoot to stop |
 | Render stats | F3 |
 | Pause | Esc |
 
+## Game modes
+
+| Mode | How it works |
+|---|---|
+| **Duel** | 12 rounds against one bot with every weapon. Most rounds won takes the match. |
+| **Gun Game** | Every kill gives you the next weapon. The last one is the katana. First to 10 kills wins. Falling off the map costs you a weapon. |
+| **Survival** | Waves of soldiers, tiny samurai, rocket guys and giants. They get more numerous each wave. Dance after a kill for style points. Your best wave is saved. |
+| **Party** | 8 rounds, each with a surprise rule: moon gravity, big heads, a giant bot, a pocket-size bot, rockets only, katanas only, shotguns on trampolines, dancing that heals you, and more. |
+
 ## What is in the game
 
-- **12 rounds** of up to 2 minutes. Most rounds won takes the match. If time runs out, whoever has more health and shield wins the round.
-- **10 weapons plus grenades:** rifle, SMG, shotgun, scoped sniper, LMG, plasma gun, rocket launcher, .44 revolver, pistol, katana.
+- **10 weapons plus grenades:** AK-47, M4A1, MP5, MAC-10, pump shotgun, M700 sniper, M14, RPG-7, M1911, katana.
+- **Human fighters** with motion-captured movement that aim, reload, drink, crouch and fall like people.
+- **8 dances.** The bot sometimes puts its gun down and joins you. If it wins, it dances over you.
 - **Shields:** potions to drink and energy walls to place. More of both spawn around each map.
 - **4 maps** and **4 bot levels:** Easy, Normal, Hard, Insane. The bot only reacts to what it can see or hear.
 
-## If it runs slowly
+## Aiming
 
-Open **Settings** and lower **Graphics quality**. Keep **Dynamic resolution** on.
+Bullets go where you point. **Settings > Aim assist** has three levels:
 
-The game only draws what you are looking at: things outside your view and things hidden behind walls are skipped, distant props lose detail, and small ones disappear. Press **F3** in a match to see how much is being drawn.
+- **Off:** nothing helps you.
+- **Normal** (default): near misses still hit, and the mouse slows down a little over an enemy.
+- **Strong:** the same, but more generous.
 
-Measured at 1920x1200 on Intel integrated graphics (Core Ultra 5 135U), Medium preset: 93 to 104 FPS on average, depending on the map.
+The crosshair turns red when it is on an enemy.
+
+## Graphics: Low, Normal, High
+
+![The same view on Low, Normal and High](docs/graphics.jpg)
+
+| | Low | Normal | High |
+|---|---|---|---|
+| Resolution | 60% | 80%, sharpened | 100% (up to 1440 lines) |
+| Shadows | Hard, close by | Soft | Soft, detailed, far, also from lamps |
+| Textures | Soft | Sharp | Sharpest, also at flat angles |
+| Edges | Not smoothed | Smoothed | Smoothed (4x MSAA on a separate graphics card) |
+| Extras | None | Glow, bullet holes | Glow, more bullet holes, contact shadows, light in fog, reflections on wet streets |
+| Rain and snow | Light | Medium | Full |
+
+Brightness is matched between the levels. **Dynamic resolution** lowers the resolution a little when the graphics card cannot keep up.
+
+Measured in bot matches at 1920x1200 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** 80 to 102 FPS, **High** 42 to 60 FPS, depending on the map. If it runs slowly, choose Low.
+
+The game only draws what you are looking at: things outside your view or hidden behind walls are skipped. Press **F3** in a match to see how much is being drawn.
 
 ## Run or change the source code
 
@@ -73,6 +107,8 @@ To build the app yourself: **Editor > Manage Export Templates > Download**, then
 | `scripts/player.gd` | First-person controls and camera |
 | `scripts/brain.gd` | Bot AI |
 | `scripts/weapons.gd` | Weapon stats and models |
+| `scripts/modes.gd` | Game modes, party rules, jokes |
+| `scripts/fighter.gd`, `rig.gd` | The human body: posing, dances, falling |
 | `scripts/arena.gd` | The four maps |
 | `scripts/game.gd` | Settings, difficulty levels, graphics presets |
 | `scripts/match.gd`, `hud.gd`, `menu.gd` | Rounds, on-screen display, menus |
@@ -83,6 +119,7 @@ Tests (run from the project folder):
 godot --headless --path . -s tools/check.gd
 godot --headless --path . -s tools/input_test.gd
 godot --headless --path . -s tools/flow_test.gd
+godot --headless --path . -s tools/modes_test.gd
 ```
 
 ## Credits
@@ -90,8 +127,11 @@ godot --headless --path . -s tools/flow_test.gd
 **Game created by Tango.**
 
 - Engine: [Godot](https://godotengine.org) (MIT)
-- Textures, skies and prop models: [Poly Haven](https://polyhaven.com) (CC0)
+- Characters and animations: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT)
+- Weapons: [Stein Indie](https://stein-indie.itch.io/classic-weapons-pack), [3dmodelscc0](https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack), [Low Poly RPG7](https://opengameart.org/content/low-poly-rpg7) (all CC0)
+- Textures, skies, katana and prop models: [Poly Haven](https://polyhaven.com) (CC0)
 - Font: Rajdhani by Indian Type Foundry (SIL Open Font License, see `assets/fonts/OFL.txt`)
+- Full licence texts: [THIRD_PARTY.txt](THIRD_PARTY.txt)
 - Sound effects and music: generated by `tools/make_audio.py`
 
 ## Publishing a new version
@@ -99,6 +139,6 @@ godot --headless --path . -s tools/flow_test.gd
 Push a version tag and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
 
 ```
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.1.1
+git push origin v1.1.1
 ```

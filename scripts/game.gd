@@ -4,32 +4,38 @@ extends Node
 const CREDIT := "GAME CREATED BY TANGO"
 const ROUNDS := 12
 const SAVE := "user://settings.cfg"
-const QUALITY_NAMES := ["Auto", "Low", "Medium", "High", "Ultra"]
+const QUALITY_NAMES := ["Auto", "Low", "Normal", "High"]
+const QUALITY_DESC := ["", "Fastest. Simple hard shadows, softer picture, no extra effects.",
+	"Balanced. Sharper picture, soft shadows, glow, bullet holes, more particles.",
+	"Best looking. Full resolution, smooth edges, reflections, contact shadows, light in the fog. Heavy on small laptops."]
 
 enum Diff { EASY, NORMAL, HARD, INSANE }
 const DIFFS := [
 	{name = "EASY", desc = "Slow reactions, shaky aim. Good for warming up.", color = Color("5fd68b"),
-		react = 0.85, err = 6.0, settle = 2.6, turn = 3.2, dmg = 0.6, burst = 0.35, rest = 0.9, strafe = 0.35, items = 0.35, fov = 95.0, lead = 0.0, head = 0.0, nades = 0.15},
+		react = 0.85, err = 6.0, settle = 2.6, turn = 3.2, dmg = 0.6, burst = 0.35, rest = 0.9, strafe = 0.3, items = 0.35, fov = 95.0, lead = 0.0, head = 0.0, nades = 0.15, speed = 0.8},
 	{name = "NORMAL", desc = "A fair fight. It heals, flanks and uses cover.", color = Color("4fb7ff"),
-		react = 0.5, err = 3.6, settle = 1.9, turn = 5.5, dmg = 0.8, burst = 0.5, rest = 0.5, strafe = 0.65, items = 0.7, fov = 115.0, lead = 0.5, head = 0.1, nades = 0.4},
+		react = 0.5, err = 3.6, settle = 1.9, turn = 5.5, dmg = 0.8, burst = 0.5, rest = 0.5, strafe = 0.55, items = 0.7, fov = 115.0, lead = 0.5, head = 0.1, nades = 0.4, speed = 0.9},
 	{name = "HARD", desc = "Quick, accurate, and it throws grenades at your cover.", color = Color("ffa63d"),
-		react = 0.3, err = 2.1, settle = 1.3, turn = 9.0, dmg = 1.0, burst = 0.75, rest = 0.28, strafe = 0.9, items = 1.0, fov = 135.0, lead = 0.85, head = 0.25, nades = 0.7},
+		react = 0.3, err = 2.1, settle = 1.3, turn = 9.0, dmg = 1.0, burst = 0.75, rest = 0.28, strafe = 0.9, items = 1.0, fov = 135.0, lead = 0.85, head = 0.25, nades = 0.7, speed = 1.0},
 	{name = "INSANE", desc = "Near-perfect aim. It will not wait for you.", color = Color("ff4b5c"),
-		react = 0.17, err = 1.1, settle = 0.8, turn = 15.0, dmg = 1.1, burst = 1.2, rest = 0.12, strafe = 1.0, items = 1.0, fov = 160.0, lead = 1.0, head = 0.45, nades = 0.9},
+		react = 0.17, err = 1.1, settle = 0.8, turn = 15.0, dmg = 1.1, burst = 1.2, rest = 0.12, strafe = 1.0, items = 1.0, fov = 160.0, lead = 1.0, head = 0.45, nades = 0.9, speed = 1.05},
 ]
 
 ## action -> physical key (int) or mouse button (negative)
 const KEYS := {
 	"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT,
 	"crouch": KEY_CTRL, "reload": KEY_R, "drink": KEY_Q, "medkit": KEY_H, "barrier": KEY_E, "grenade": KEY_G,
-	"last": KEY_X, "score": KEY_TAB, "stats": KEY_F3,
+	"last": KEY_X, "dance": KEY_T, "score": KEY_TAB, "stats": KEY_F3,
 	"w1": KEY_1, "w2": KEY_2, "w3": KEY_3, "w4": KEY_4, "w5": KEY_5, "w6": KEY_6, "w7": KEY_7, "w8": KEY_8, "w9": KEY_9, "w10": KEY_0,
 	"fire": -MOUSE_BUTTON_LEFT, "ads": -MOUSE_BUTTON_RIGHT,
 }
 
+## Measured picture brightness correction per map and level (1 = as lit).
+const EXPOSURE := [[1.0, 1.02, 1.0, 1.09], [1.0, 1.01, 1.0, 0.99], [1.0, 1.6, 1.45, 1.75], [1.0, 1.0, 1.0, 1.16]]
+
 signal settings_changed
 
-var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 0, diff = 1}
+var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 0, diff = 1, mode = 0, assist = 1, outline = true, best_wave = 0}
 var args := {}
 var _fade: ColorRect
 var _fade_label: Label
@@ -55,7 +61,7 @@ func _ready() -> void:
 			e.physical_keycode = k as Key
 			InputMap.action_add_event(a, e)
 	load_cfg()
-	for k in ["map", "diff", "quality"]:
+	for k in ["map", "diff", "quality", "mode", "assist"]:
 		if args.has(k):
 			cfg[k] = int(args[k])
 	if args.has("nodyn"):
@@ -96,6 +102,7 @@ func quit() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	Weapons.release()
+	Fighter.release()
 	Projectile._meshes.clear()
 	Mats.release()
 	for i in 3:
@@ -110,7 +117,9 @@ func load_cfg() -> void:
 			if typeof(v) == typeof(cfg[k]):
 				cfg[k] = v
 	cfg.diff = clampi(cfg.diff, 0, 3)
-	cfg.quality = clampi(cfg.quality, 0, 4)
+	cfg.quality = clampi(cfg.quality, 0, 3)
+	cfg.mode = clampi(cfg.mode, 0, 3)
+	cfg.assist = clampi(cfg.assist, 0, 2)
 
 func save_cfg() -> void:
 	if args.has("auto") or args.has("shot"):
@@ -159,7 +168,7 @@ func key_label(action: String) -> String:
 		return OS.get_keycode_string(k)
 	return OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(k as Key)).to_upper()
 
-## 1 Low, 2 Medium, 3 High, 4 Ultra
+## 1 Low, 2 Normal, 3 High. Until the player picks one, the graphics card decides.
 func level() -> int:
 	if cfg.quality > 0:
 		return cfg.quality
@@ -169,35 +178,51 @@ func level() -> int:
 	return 1
 
 func base_scale() -> float:
-	return [1.0, 0.55, 0.72, 1.0, 1.0][level()]
+	# above 1440 lines nobody sees the extra pixels, but the graphics card feels them
+	var cap := minf(1.0, 1440.0 / maxf(1.0, DisplayServer.window_get_size().y))
+	return float([1.0, 0.6, 0.8, 1.0][level()]) * (cap if level() == 3 else 1.0)
+
+## Dynamic resolution never goes below this, so High always looks like High.
+func min_scale() -> float:
+	return base_scale() * float([0.8, 0.75, 0.75, 0.8][level()])
 
 func apply_graphics(env: Environment, sun: DirectionalLight3D) -> void:
 	var q := level()
 	var vp := get_viewport()
 	vp.use_occlusion_culling = not args.has("noocc")
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if q <= 2 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if q == 1 else Viewport.SCALING_3D_MODE_FSR
 	vp.scaling_3d_scale = base_scale()
-	vp.fsr_sharpness = 0.35
-	vp.msaa_3d = Viewport.MSAA_2X if q == 3 else (Viewport.MSAA_4X if q == 4 else Viewport.MSAA_DISABLED)
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	vp.mesh_lod_threshold = [1.0, 4.0, 2.0, 1.0, 0.5][q]
-	vp.positional_shadow_atlas_size = [0, 0, 1024, 2048, 4096][q]
-	RenderingServer.directional_shadow_atlas_set_size([0, 1024, 2048, 3072, 4096][q], true)
-	RenderingServer.directional_soft_shadow_filter_set_quality([0, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q])
-	RenderingServer.positional_soft_shadow_filter_set_quality([0, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q])
-	RenderingServer.environment_glow_set_use_bicubic_upscale(q >= 3)
-	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_LOW if q <= 3 else RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 40, 120)
+	vp.fsr_sharpness = 0.3
+	vp.msaa_3d = Viewport.MSAA_4X if q == 3 and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q >= 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.anisotropic_filtering_level = [0, Viewport.ANISOTROPY_DISABLED, Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_16X][q]
+	vp.texture_mipmap_bias = [0.0, 1.2, 0.0, -0.4][q]
+	vp.mesh_lod_threshold = [1.0, 4.0, 1.5, 0.7][q]
+	vp.positional_shadow_atlas_size = [0, 0, 0, 2048][q]
+	RenderingServer.directional_shadow_atlas_set_size([0, 1024, 2048, 4096][q], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([0, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q])
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.environment_glow_set_use_bicubic_upscale(q == 3)
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 40, 120)
 	if env:
+		if not env.has_meta("exposure"):
+			env.set_meta("exposure", env.tonemap_exposure)
+			env.set_meta("ambient", env.ambient_light_energy)
 		env.glow_enabled = q >= 2
-		env.ssao_enabled = q >= 3
-		env.ssr_enabled = q >= 3
-		env.ssil_enabled = q >= 4
-		env.sdfgi_enabled = q >= 4
-		env.volumetric_fog_enabled = q >= 3
+		env.ssao_enabled = q == 3
+		env.ssr_enabled = q == 3 and cfg.map == 2   # wet streets
+		env.volumetric_fog_enabled = q == 3
+		# effects may add or remove light: this keeps the picture equally bright on every level
+		env.tonemap_exposure = float(env.get_meta("exposure")) * EXPOSURE[clampi(cfg.map, 0, 3)][q]
 	if sun:
 		sun.shadow_enabled = true
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q <= 3 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		sun.directional_shadow_max_distance = [0, 32, 45, 65, 90][q]
+		sun.directional_shadow_mode = [0, DirectionalLight3D.SHADOW_ORTHOGONAL, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS][q]
+		sun.directional_shadow_max_distance = [0, 30, 48, 80][q]
+	for l: OmniLight3D in get_tree().get_nodes_in_group("shadow_lamp"):
+		l.shadow_enabled = q == 3
+	for p: GPUParticles3D in get_tree().get_nodes_in_group("weather"):
+		p.amount_ratio = [1.0, 0.2, 0.5, 1.0][q]
+	Fx.set_decals([0, 0, 48, 96][q])
 
 func go(scene: String, text := "") -> void:
 	if _busy:

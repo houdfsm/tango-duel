@@ -20,6 +20,7 @@ var big := ""
 var sub := ""
 var big_col := W
 var big_t := 0.0
+var says: Array = []
 var toast := ""
 var toast_t := 0.0
 var red := 0.0
@@ -60,6 +61,12 @@ func announce(a: String, b: String, c: Color, t: float) -> void:
 	big_col = c
 	big_t = t
 
+## Short messages under the crosshair: jokes, streaks, level-ups.
+func say(line: String, c: Color) -> void:
+	says.push_front({s = line, t = 2.4, c = c})
+	if says.size() > 3:
+		says.pop_back()
+
 func kill(line: String, c: Color) -> void:
 	feed.push_front({s = line, t = 6.0, c = c})
 
@@ -77,6 +84,8 @@ func _process(delta: float) -> void:
 	for n in dirs: n.t -= delta * 0.9
 	dirs = dirs.filter(func(n: Dictionary) -> bool: return n.t > 0.0)
 	for n in feed: n.t -= delta
+	for n in says: n.t -= delta
+	says = says.filter(func(n: Dictionary) -> bool: return n.t > 0.0)
 	feed = feed.filter(func(n: Dictionary) -> bool: return n.t > 0.0)
 	queue_redraw()
 
@@ -110,8 +119,9 @@ func _draw() -> void:
 		_edge(Color(0.1, 0.5, 1.0, blue * 0.35))
 	if p.scoped:
 		_scope(c, s)
-	elif not p.dead:
+	elif not p.dead and p.dancing < 0:
 		_cross(c)
+	_enemies()
 	if hit_t > 0.0:
 		var a := minf(1.0, hit_t * 6.0)
 		var r0 := 7.0 + hit_t * 12.0
@@ -127,7 +137,10 @@ func _draw() -> void:
 			var q := p.cam.unproject_position(n.pos) + Vector2(16, -n.t * 46.0)
 			txt(fb, q, str(roundi(n.a)), 25 if n.c != ORG else 32, Color(n.c, clampf(2.6 - n.t * 3.0, 0, 1)))
 	_top(s)
-	if not p.dead:
+	if p.dancing >= 0:
+		_vitals(s)
+		_dances(s)
+	elif not p.dead:
 		_vitals(s)
 		_ammo(s)
 		_items(s)
@@ -149,6 +162,10 @@ func _draw() -> void:
 		y += 25
 	if toast_t > 0.0:
 		txt(fb, c + Vector2(0, 160), toast, 22, Color(GRN, minf(1.0, toast_t * 3.0)), 1)
+	y = c.y + 196
+	for n in says:
+		txt(fb, Vector2(c.x, y), n.s, 24, Color(n.c, minf(1.0, n.t * 2.0)), 1)
+		y += 28
 	if big_t > 0.0:
 		var a := minf(1.0, big_t * 4.0)
 		draw_rect(Rect2(0, c.y - 172, s.x, 104 if sub == "" else 126), Color(0, 0, 0, 0.36 * a))
@@ -156,13 +173,48 @@ func _draw() -> void:
 		if sub != "":
 			txt(fs, Vector2(c.x, c.y - 62), sub, 25, Color(W, a), 1)
 
+## Health bar and name over every enemy you can see.
+func _enemies() -> void:
+	if p.dead:
+		return
+	for f: Actor in p.foes:
+		if f.dead or not p.in_sight.get(f, false):
+			continue
+		var at := f.global_position + Vector3.UP * (1.84 + (f.big_head - 1.0) * 0.22) * f.size
+		var cm := get_viewport().get_camera_3d()
+		if cm == null or cm.is_position_behind(at):
+			continue
+		var q := cm.unproject_position(at)
+		var w := 64.0
+		draw_rect(Rect2(q.x - w * 0.5 - 1, q.y - 9, w + 2, 8), Color(0, 0, 0, 0.55))
+		draw_rect(Rect2(q.x - w * 0.5, q.y - 8, w * clampf(f.hp / f.max_hp, 0.0, 1.0), 6), RED)
+		if f.shield > 0.0:
+			draw_rect(Rect2(q.x - w * 0.5, q.y - 13, w * minf(1.0, f.shield / 100.0), 3), BLUE)
+		txt(fs, Vector2(q.x, q.y - 17), "DANCING WITH YOU" if f.dancing >= 0 and p.dancing >= 0 else f.display, 13, Color(W, 0.85), 1)
+
+## The list of moves while you dance.
+func _dances(s: Vector2) -> void:
+	var y := s.y - 300.0
+	txt(fb, Vector2(s.x - 40, y - 10), "DANCE", 30, Color("c77dff"), 2)
+	for i in Fighter.DANCES.size():
+		var on := i == p.dancing
+		y += 26
+		if on:
+			_skew(Rect2(s.x - 220, y - 18, 190, 24), Color(0.78, 0.49, 1.0, 0.3), 5.0)
+		txt(fs, Vector2(s.x - 66, y), Fighter.DANCES[i][1], 18, W if on else Color(0.7, 0.74, 0.8), 2)
+		txt(fb, Vector2(s.x - 38, y), str(i + 1), 18, ORG, 2)
+	txt(fs, Vector2(s.x - 40, y + 30), "MOVE OR SHOOT TO STOP", 14, Color(W, 0.6), 2)
+
 func _cross(c: Vector2) -> void:
 	var w := p.weapon()
+	var W := RED if p.on_target else Color(0.95, 0.97, 1.0)
 	var a := 1.0 - (p.ads_f if w.kind != "melee" else 0.0)
 	if w.has("scope") or p.busy():
 		draw_circle(c, 2.0, Color(W, 0.6 * a))
 		return
 	if a < 0.05:
+		draw_circle(c, 3.4, Color(0, 0, 0, 0.35))
+		draw_circle(c, 2.4, Color(1.0, 0.2, 0.12))
 		return
 	var px := tan(deg_to_rad(p.spread_deg())) / tan(deg_to_rad(p.cam.fov) * 0.5) * size.y * 0.5
 	if w.kind == "melee":
@@ -195,24 +247,44 @@ func _scope(c: Vector2, s: Vector2) -> void:
 
 func _top(s: Vector2) -> void:
 	var x := s.x * 0.5
+	var surv: bool = m.mode == Modes.SURVIVAL
 	_skew(Rect2(x - 64, 14, 120, 50), Color(0.02, 0.03, 0.05, 0.78))
 	_skew(Rect2(x - 176, 14, 104, 50), Color(BLUE.darkened(0.55), 0.82))
 	_skew(Rect2(x + 64, 14, 104, 50), Color(RED.darkened(0.55), 0.82))
-	txt(fb, Vector2(x - 86, 53), str(m.score[0]), 42, W, 2)
-	txt(fb, Vector2(x + 86, 53), str(m.score[1]), 42, W)
-	txt(fs, Vector2(x - 160, 46), "YOU", 21, BLUE)
-	txt(fs, Vector2(x + 160, 46), "BOT", 21, RED, 2)
-	var t := maxi(0, ceili(m.time_left))
-	txt(fb, Vector2(x, 44), "%d:%02d" % [t / 60, t % 60], 32, RED if t <= 15 and m.live else W, 1)
-	txt(fs, Vector2(x, 60), "ROUND %d / %d" % [m.round_i, Game.ROUNDS], 14, Color(W, 0.75), 1)
-	for i in Game.ROUNDS:
-		var col := Color(1, 1, 1, 0.18)
-		if i < m.history.size():
-			col = BLUE if m.history[i] == 0 else (RED if m.history[i] == 1 else Color(0.8, 0.8, 0.8, 0.7))
-		elif i == m.round_i - 1:
-			col = Color(1, 1, 1, 0.75)
-		_skew(Rect2(x - 12 * 13 + i * 26, 72, 21, 5), col, 2.0)
-	txt(fs, Vector2(26, 34), "%s  /  %s" % [Arena.MAPS[Game.cfg.map].name, Game.diff().name], 17, Color(W, 0.6))
+	if surv:
+		txt(fb, Vector2(x, 50), str(m.points), 36, W, 1)
+		txt(fs, Vector2(x, 62), "POINTS", 12, Color(W, 0.7), 1)
+		txt(fb, Vector2(x - 86, 53), str(m.wave), 38, W, 2)
+		txt(fs, Vector2(x - 160, 46), "WAVE", 19, BLUE)
+		txt(fb, Vector2(x + 82, 53), str(m.alive() + m.to_spawn.size() if m.live else 0), 38, W)
+		txt(fs, Vector2(x + 160, 46), "LEFT", 19, RED, 2)
+	else:
+		txt(fb, Vector2(x - 86, 53), str(m.score[0]), 42, W, 2)
+		txt(fb, Vector2(x + 86, 53), str(m.score[1]), 42, W)
+		txt(fs, Vector2(x - 160, 46), "YOU", 21, BLUE)
+		txt(fs, Vector2(x + 160, 46), "BOT", 21, RED, 2)
+		var t := maxi(0, ceili(m.time_left))
+		txt(fb, Vector2(x, 44), "%d:%02d" % [t / 60, t % 60], 32, RED if t <= 15 and m.live else W, 1)
+		var gg: bool = m.mode == Modes.GUN_GAME
+		var n: int = Modes.LADDER.size() if gg else m.rounds()
+		txt(fs, Vector2(x, 60), "FIRST TO 10" if gg else "ROUND %d / %d" % [m.round_i, n], 14, Color(W, 0.75), 1)
+		for i in n:
+			var col := Color(1, 1, 1, 0.18)
+			if gg:
+				# upper half: you, lower half: the bot
+				_skew(Rect2(x - 13 * n + i * 26, 72, 21, 4), BLUE if i < m.score[0] else col, 2.0)
+				_skew(Rect2(x - 13 * n + i * 26, 78, 21, 4), RED if i < m.score[1] else col, 2.0)
+				continue
+			if i < m.history.size():
+				col = BLUE if m.history[i] == 0 else (RED if m.history[i] == 1 else Color(0.8, 0.8, 0.8, 0.7))
+			elif i == m.round_i - 1:
+				col = Color(1, 1, 1, 0.75)
+			_skew(Rect2(x - 13 * n + i * 26, 72, 21, 5), col, 2.0)
+		if gg and m.score[0] < 9:
+			txt(fs, Vector2(x, 104), "NEXT: " + Weapons.LIST[Weapons.index_of(Modes.LADDER[m.score[0] + 1])].name, 16, Color(W, 0.75), 1)
+		elif m.rule.has("name"):
+			txt(fb, Vector2(x, 104), m.rule.name, 20, Color("c77dff"), 1)
+	txt(fs, Vector2(26, 34), "%s  /  %s  /  %s" % [Modes.LIST[m.mode].name, Arena.MAPS[Game.cfg.map].name, Game.diff().name], 17, Color(W, 0.6))
 	if Game.cfg.fps:
 		txt(fs, Vector2(s.x - 26, 34), "%d FPS" % Engine.get_frames_per_second(), 18, Color(GRN, 0.9), 2)
 	if m.show_stats:
@@ -227,7 +299,7 @@ func _top(s: Vector2) -> void:
 func _bar(at: Vector2, v: float, c: Color, w := 250.0, h := 16.0) -> void:
 	_skew(Rect2(at, Vector2(w, h)), Color(0, 0, 0, 0.55), 6.0)
 	if v > 0.5:
-		_skew(Rect2(at + Vector2(1, 2), Vector2((w - 2) * v / 100.0, h - 4)), c, 5.0)
+		_skew(Rect2(at + Vector2(1, 2), Vector2((w - 2) * minf(v, 100.0) / 100.0, h - 4)), c, 5.0)
 	for i in [1, 2, 3]:
 		draw_line(at + Vector2(w * i / 4.0 + 6, 0), at + Vector2(w * i / 4.0, h), Color(0, 0, 0, 0.5), 2.0)
 
@@ -243,7 +315,7 @@ func _ammo(s: Vector2) -> void:
 	var a: Dictionary = p.ammo[p.cur]
 	var r := Vector2(s.x - 30, s.y - 38)
 	if w.kind != "melee":
-		var rs := "/ %d" % a.res
+		var rs := "/ INF" if p.inf_ammo else "/ %d" % a.res
 		var rw := fs.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 		txt(fs, r, rs, 26, Color(W, 0.7), 2)
 		txt(fb, r - Vector2(rw + 10, 0), str(a.mag), 54, W if a.mag > w.mag * 0.25 else RED, 2)
@@ -254,13 +326,16 @@ func _ammo(s: Vector2) -> void:
 			var on := i == p.cur
 			var y := s.y - 356.0 + i * 25.0
 			var q: Dictionary = Weapons.LIST[i]
-			if on:
+			if on and p.can_use(i):
 				_skew(Rect2(s.x - 226, y - 18, 200, 24), Color(ORG, 0.28 * al), 5.0)
+			if not p.can_use(i):
+				continue
 			var empty: bool = q.kind != "melee" and p.ammo[i].mag + p.ammo[i].res <= 0
 			txt(fs, Vector2(s.x - 58, y), q.name, 17, Color(W if on else Color(0.7, 0.74, 0.8), al * (0.35 if empty else 1.0)), 2)
 			txt(fb, Vector2(s.x - 30, y), str((i + 1) % 10), 17, Color(ORG, al), 2)
 
 func _items(s: Vector2) -> void:
+	txt(fs, Vector2(s.x * 0.5, s.y - 8), "%s  DANCE" % Game.key_label("dance"), 13, Color(W, 0.55), 1)
 	var x := s.x * 0.5 - 142
 	var y := s.y - 74
 	for it: Array in [["drink", "POTION", BLUE], ["medkit", "MEDKIT", RED], ["barrier", "WALL", Color("9a8cff")], ["grenade", "FRAG", Color("b4e34a")]]:

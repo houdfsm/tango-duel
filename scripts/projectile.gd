@@ -68,10 +68,10 @@ static func explode(pos: Vector3, by: Actor, dmg: float, radius: float, wname: S
 	for b in by.get_tree().get_nodes_in_group("barrier"):
 		if b.global_position.distance_to(pos) < radius:
 			b.absorb(dmg)
-	for v: Actor in [by, by.foe]:
+	for v: Actor in [by] + by.foes:
 		if v == null or v.dead:
 			continue
-		var c := v.global_position + Vector3.UP * 0.9
+		var c := v.global_position + Vector3.UP * 0.9 * v.size
 		var d := c.distance_to(pos)
 		if d > radius or by.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos, c, Actor.L_WORLD)):
 			continue

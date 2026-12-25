@@ -35,6 +35,7 @@ jobs:
           mkdir -p build/TangoDuel
           "$G" --headless --path . --export-release Windows build/TangoDuel/TangoDuel.exe
           test "$(stat -c %s build/TangoDuel/TangoDuel.exe)" -gt 180000000
+          cp THIRD_PARTY.txt build/TangoDuel/
           cd build && zip -qr TangoDuel-Windows.zip TangoDuel
       - name: Publish
         env:

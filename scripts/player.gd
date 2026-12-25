@@ -7,8 +7,9 @@ var cam: Camera3D
 var vm: Node3D
 var wpn := {}
 var _view_cache := {}
-var _arm_l: MeshInstance3D
-var _arm_r: MeshInstance3D
+var arms: Node3D
+var arm_rig: Rig
+var look := "swat"
 var _bottle := {}
 var _sway := Vector2.ZERO
 var _bob := 0.0
@@ -23,6 +24,12 @@ var _roll := 0.0
 var _tilt := 0.0
 var scoped := false
 var control := true
+var on_target := false        # the crosshair is on an enemy
+var in_sight := {}            # visible enemies, for the health bars
+var orbit := Vector2(0.0, -0.12)
+var last_dance := 0
+var _slow := 1.0
+var _look_i := 0
 var _dead_t := 0.0
 var _speed := 0.0
 
@@ -40,22 +47,14 @@ func _ready() -> void:
 	rig.add_child(cam)
 	vm = Node3D.new()
 	cam.add_child(vm)
-	var gl := Mats.flat(Color(0.05, 0.055, 0.065), 0.3, 0.55, 0.4)
-	var pl := Mats.flat(Color(0.33, 0.35, 0.38), 0.75, 0.4, 0.25)
-	var ac := Mats.flat(Color(0.08, 0.42, 0.62), 0.35, 0.4, 0.2)
-	for s in ["L", "R"]:
-		var k := MeshKit.new()
-		Robot.hand(k, gl, pl, Transform3D.IDENTITY, -1.0 if s == "L" else 1.0)
-		k.lathe(pl, [Vector2(0.03, 0.03), Vector2(0.042, 0.06), Vector2(0.05, 0.16), Vector2(0.056, 0.42)], Transform3D.IDENTITY, 18)
-		k.box(ac, Vector3(0.055, 0.03, 0.16), MeshKit.at(0, 0.04, 0.15, -0.05), 0.012)
-		k.box(Mats.glow(Color(0.15, 0.75, 1.0), 3.0), Vector3(0.01, 0.004, 0.09), MeshKit.at(0, 0.0565, 0.15, -0.05), 0.0)
-		var n := k.node()
-		_view_mesh(n)
-		vm.add_child(n)
-		if s == "L": _arm_l = n
-		else: _arm_r = n
+	arms = Fighter.make(look)
+	arms.get_node("Skel/Body").free()
+	arms.transform = Transform3D(Basis(Vector3.UP, PI - 0.55), Vector3(0.05, -1.6, 0.0))
+	vm.add_child(arms)
+	arm_rig = Rig.new(arms.get_node("Skel"))
+	_view_mesh(arms)
 	for kind in ["drink", "medkit"]:
-		var b := Robot.make_bottle(kind)
+		var b := Props.bottle(kind)
 		_view_mesh(b)
 		b.visible = false
 		vm.add_child(b)
@@ -86,8 +85,6 @@ func _show(i: int) -> void:
 		var w := Weapons.build(i)
 		vm.add_child(w.node)
 		_view_mesh(w.node)
-		if w.mag:
-			w.mag_rest = w.mag.position
 		_view_cache[i] = w
 	wpn = _view_cache[i]
 	wpn.node.visible = true
@@ -108,7 +105,7 @@ func _on_fired(w: Dictionary) -> void:
 		var k: float = 0.25 + w.kick * 0.22
 		_kickv += Vector3(randf_range(-0.12, 0.12) * k, 0.35 * k, 1.5 * k) * (0.45 if ads else 1.0)
 		Fx.cam_shake = maxf(Fx.cam_shake, w.kick * 0.035)
-	if w.id == "sniper" and ammo[cur].mag > 0:
+	if w.id == "m700" and ammo[cur].mag > 0:
 		get_tree().create_timer(0.45, false).timeout.connect(func() -> void: Sfx.play("bolt", -8.0))
 	if w.id == "shotgun":
 		get_tree().create_timer(0.28, false).timeout.connect(func() -> void: Sfx.play("bolt", -8.0, 0.85))
@@ -121,29 +118,114 @@ func muzzle() -> Vector3:
 		return eye() + aim() * 0.8 + Vector3.DOWN * 0.08
 	return wpn.node.global_transform * (wpn.muzzle as Vector3)
 
+# --- aim assist ------------------------------------------------------------------
+## Closest enemy to the crosshair: {foe, at, gap (metres beside the body), ang (radians)}
+func _nearest() -> Dictionary:
+	var from := eye()
+	var d := aim()
+	var best := {}
+	for f: Actor in foes:
+		if f.dead:
+			continue
+		var lo := f.global_position + Vector3.UP * 0.4 * f.size
+		var q := Geometry3D.get_closest_points_between_segments(from, from + d * 160.0, lo, f.head_pos())
+		var dist := from.distance_to(q[1])
+		if dist < 0.5 or (q[1] - from).dot(d) < 0.0:
+			continue
+		var gap := maxf(0.0, q[0].distance_to(q[1]) - 0.24 * f.size)
+		var ang := atan2(gap, dist)
+		if (best.is_empty() or ang < best.ang) and not ray(from, q[1], L_WORLD):
+			best = {foe = f, at = q[1], gap = gap, ang = ang}
+	return best
+
+## Near misses bend onto the body; a crosshair already on the enemy is left alone.
+func shot_dir(w: Dictionary) -> Vector3:
+	var k: int = Game.cfg.assist
+	if k == 0 or w.kind != "gun":
+		return aim()
+	var n := _nearest()
+	var lim := deg_to_rad([0.0, 1.3, 2.6][k]) * (0.6 if w.has("scope") else 1.0)
+	if not n.is_empty():
+		lim *= lerpf(2.2, 1.0, clampf(eye().distance_to(n.at) / 10.0, 0.0, 1.0))   # close fights move fast
+	if n.is_empty() or n.gap <= 0.0 or n.ang > lim or n.gap > [0.0, 0.5, 0.95][k]:
+		return aim()
+	return (n.at - eye()).normalized()
+
+## Slows the mouse over an enemy and follows them gently while you shoot or aim.
+func _assist(delta: float) -> void:
+	var n := _nearest()
+	on_target = not n.is_empty() and n.gap <= 0.02
+	var k: int = Game.cfg.assist
+	_slow = 1.0
+	if k == 0 or n.is_empty() or dancing >= 0:
+		return
+	if n.gap < 0.35 and n.ang < 0.035:
+		_slow = [1.0, 0.7, 0.55][k]
+	var firing := control and Input.is_action_pressed("fire")
+	if (firing or ads) and weapon().kind == "gun" and n.ang < deg_to_rad([0.0, 4.0, 7.0][k]) and n.gap < [0.0, 1.0, 1.8][k]:
+		var v: Vector3 = n.at - eye()
+		var f := minf(1.0, delta * [0.0, 3.2, 7.0][k])
+		yaw = wrapf(yaw + angle_difference(yaw, atan2(-v.x, -v.z)) * f, -PI, PI)
+		pitch += (atan2(v.y, Vector2(v.x, v.z).length()) - pitch) * f * 0.4
+
+func _scan() -> void:
+	_look_i += 1
+	if _look_i % 8 != 0:
+		return
+	for f: Actor in foes:
+		in_sight[f] = not f.dead and not ray(eye(), f.eye(), L_WORLD)
+
 func _unhandled_input(e: InputEvent) -> void:
 	if not control or dead:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s: float = 0.0022 * Game.cfg.sens * (cam.fov / Game.vfov())
+		if dancing >= 0:
+			orbit = Vector2(orbit.x - e.relative.x * s, clampf(orbit.y - e.relative.y * s, -1.0, 0.35))
+			return
+		s *= _slow
 		yaw = wrapf(yaw - e.relative.x * s, -PI, PI)
 		pitch = clampf(pitch - e.relative.y * s * (-1.0 if Game.cfg.invert else 1.0), -1.5, 1.5)
 		recoil_debt = maxf(0.0, recoil_debt - maxf(0.0, e.relative.y * s))
 		_sway = (_sway + Vector2(e.relative.x, e.relative.y) * 0.00022).limit_length(0.05)
 	elif e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
-			select(wrapi(cur - 1, 0, Weapons.LIST.size()))
+			_cycle(-1)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			select(wrapi(cur + 1, 0, Weapons.LIST.size()))
+			_cycle(1)
+
+func _cycle(d: int) -> void:
+	var n := Weapons.LIST.size()
+	var i := cur
+	for k in n:
+		i = wrapi(i + d, 0, n)
+		if can_use(i):
+			select(i)
+			return
+
+func dance(i: int) -> void:
+	if dancing < 0:
+		orbit = Vector2(0.0, -0.12)
+	super.dance(i)
+	if dancing >= 0:
+		last_dance = i
 
 func _physics_process(delta: float) -> void:
+	_scan()
+	if not dead:
+		_assist(delta)
 	if control and not dead:
+		if Input.is_action_just_pressed("dance"):
+			if dancing >= 0: stop_dance()
+			else: dance(last_dance)
 		var v := Input.get_vector("left", "right", "fwd", "back")
 		wish = Basis(Vector3.UP, yaw) * Vector3(v.x, 0, v.y)
 		want_sprint = Input.is_action_pressed("sprint")
 		want_crouch = Input.is_action_pressed("crouch")
 		want_jump = Input.is_action_pressed("jump")
 		ads = Input.is_action_pressed("ads") and reload_t <= 0.0 and equip_t <= 0.0 and not busy() and weapon().kind != "melee" and not frozen
+		if dancing >= 0 and (v != Vector2.ZERO or want_jump or ads):
+			stop_dance()
 		if Input.is_action_pressed("fire"):
 			try_fire(Input.is_action_just_pressed("fire"))
 		if Input.is_action_just_pressed("reload"): start_reload()
@@ -154,24 +236,37 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("last"): select(prev)
 		for i in 10:
 			if Input.is_action_just_pressed("w%d" % (i + 1)):
-				select(i)
+				if dancing >= 0:
+					if i < Fighter.DANCES.size(): dance(i)
+				else:
+					select(i)
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
 	var o := get_global_transform_interpolated().origin
-	if dead:
-		_dead_t += delta
-		var f := ease(clampf(_dead_t / 0.6, 0.0, 1.0), 2.0)
+	if dead or dancing >= 0:
 		vm.visible = false
 		scoped = false
-		rig.global_position = o + Vector3.UP * lerpf(eye_h(), 0.3, f)
-		_roll = lerpf(0.0, 0.5, f)
-		if foe and not foe.dead and _dead_t > 0.5:
-			var d := foe.global_position + Vector3.UP - rig.global_position
-			yaw = lerp_angle(yaw, atan2(-d.x, -d.z), delta * 4.0)
-			pitch = lerp_angle(pitch, atan2(d.y, Vector2(d.x, d.z).length()), delta * 4.0)
-		rig.basis = Basis.from_euler(Vector3(pitch, yaw, _roll))
+		ads_f = 0.0
 		cam.fov = lerpf(cam.fov, Game.vfov(), delta * 6.0)
+		var look: Vector3
+		var at: Vector3
+		if dead:
+			# step back and watch yourself fall, then turn to whoever did it
+			_dead_t += delta
+			look = o + Vector3.UP * 0.7
+			at = look + Basis.from_euler(Vector3(-0.35, yaw, 0)) * Vector3(0, 0, 2.8)
+			if foe and not foe.dead and _dead_t > 1.4:
+				look = look.lerp(foe.global_position + Vector3.UP * foe.size, smoothstep(1.4, 2.2, _dead_t))
+		else:
+			look = o + Vector3.UP * 1.05
+			at = look + Basis.from_euler(Vector3(orbit.y, yaw + PI + orbit.x, 0)) * Vector3(0, 0, 3.0)
+		var h := ray(look if not dead else o + Vector3.UP * 0.7, at, L_WORLD)
+		if h:
+			at = (h.position as Vector3) + (h.normal as Vector3) * 0.2
+		rig.global_position = at
+		if at.distance_squared_to(look) > 0.01:
+			rig.basis = Fx.facing((look - at).normalized())
 		return
 	var w := weapon()
 	_dip = lerpf(_dip, 0.0, delta * 9.0)
@@ -201,13 +296,11 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 	_kick += _kickv * minf(delta, 0.03)
 	_swing = move_toward(_swing, 0.0, delta * 3.0)
 	_throw = move_toward(_throw, 0.0, delta * 2.6)
-	var small: bool = w.id in ["pistol", "revolver"]
-	var hip := Vector3(0.15, -0.16, -0.46) if small else Vector3(0.165, -0.2, -0.36)
-	if w.id == "rocket": hip = Vector3(0.24, -0.27, -0.42)
-	if w.id == "sniper": hip = Vector3(0.165, -0.18, -0.34)
-	if w.id == "lmg": hip = Vector3(0.19, -0.24, -0.4)
+	var small: bool = w.id in ["m1911", "mac10"]
+	var hip: Vector3 = {"m1911": Vector3(0.12, -0.17, -0.42), "mac10": Vector3(0.14, -0.19, -0.38), "rpg7": Vector3(0.16, -0.2, -0.3), "m700": Vector3(0.13, -0.19, -0.27),
+		"shotgun": Vector3(0.13, -0.18, -0.27), "m14": Vector3(0.13, -0.19, -0.27)}.get(w.id, Vector3(0.13, -0.215, -0.28))
 	var sg: Vector3 = wpn.sight
-	var aimp := Vector3(-sg.x, -sg.y, (-0.46 if small else -0.3) - sg.z)
+	var aimp := Vector3(-sg.x, -sg.y - 0.014, {"m1911": -0.4, "mac10": -0.36, "rpg7": -0.3}.get(w.id, -0.24))
 	var p := hip.lerp(aimp, af)
 	var still := 1.0 - af * 0.88
 	p += Vector3(cos(_bob) * 0.012, -absf(sin(_bob)) * 0.012, 0) * amt
@@ -234,12 +327,21 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 		p += Vector3(-0.03, 0.03, 0.02) * rl
 		if wpn.mag:
 			var out := smoothstep(0.15, 0.35, u) * (1.0 - smoothstep(0.55, 0.75, u))
-			wpn.mag.position = (wpn.mag_rest as Vector3) + Vector3(-0.02, -0.32, 0.03) * out
+			if w.id == "rpg7": wpn.mag.position = (wpn.mag_rest as Vector3) + Vector3(-0.1, -0.35, -0.2) * out
+			elif wpn.has("pump"): wpn.mag.position = (wpn.mag_rest as Vector3) + Vector3(0, 0, 0.09 * maxf(0.0, sin((u - 0.7) / 0.2 * PI)) if u > 0.7 and u < 0.9 else 0.0)
+			else: wpn.mag.position = (wpn.mag_rest as Vector3) + Vector3(-0.02, -0.32, 0.03) * out
 	elif wpn.mag:
 		var tgt: Vector3 = wpn.mag_rest
 		if wpn.has("pump") and fire_cd > 0.15 and fire_cd < 0.6:
 			tgt += Vector3(0, 0, 0.09 * sin((fire_cd - 0.15) / 0.45 * PI))
 		wpn.mag.position = (wpn.mag.position as Vector3).lerp(tgt, minf(1.0, delta * 30.0))
+	if wpn.bolt:
+		# slides and bolts snap back with every shot
+		var bk := 0.0
+		if w.id == "m700" and fire_cd > 0.3: bk = sin(clampf((fire_cd - 0.3) / 0.7, 0.0, 1.0) * PI) * 0.07
+		elif w.id != "m700": bk = clampf(1.0 - (60.0 / w.rpm - fire_cd) / 0.07, 0.0, 1.0) * 0.035 if fire_cd > 0.0 else 0.0
+		if w.id == "m1911" and ammo[cur].mag == 0: bk = 0.035
+		wpn.bolt.position = Vector3(0, 0, bk)
 	var using := busy()
 	if using:
 		p += Vector3(0.12, -0.24, 0.0)
@@ -259,30 +361,46 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 			r = r.lerp(Vector3(0.1, a * 1.25, -0.7 * _swing_side - 0.6), q)
 	var wt := Transform3D(Basis.from_euler(r), p)
 	wpn.node.transform = wt
-	# hands
-	var rh := wt * Vector3(0.012, -0.018, 0.05)
-	_arm(_arm_r, rh, Vector3(0.3, -0.42, 0.22), wt.basis, 1.25 if w.kind != "melee" else 0.4)
-	var lh: Vector3 = wt * ((wpn.left as Vector3) + Vector3(-0.012, -0.035, 0.055))
-	if rl > 0.0 and wpn.mag:
-		lh = lh.lerp(wt * (Vector3(-0.02, -0.12, -0.05) + (wpn.mag.position as Vector3) - (wpn.mag_rest as Vector3)), rl)
-	elif rl > 0.0:
-		lh = lh.lerp(wt * Vector3(-0.02, -0.16, 0.02), rl)
-	if w.kind == "melee":
-		lh = wt * Vector3(0.0, -0.02, 0.16)
-	if _throw > 0.0:
-		lh = lh.lerp(Vector3(-0.2, 0.05, -0.55), sin(_throw * PI))
+	_hands(w, wt, rl, using, t)
+
+## First-person arms: the same soldier's sleeves and gloves, posed onto the weapon.
+func _hands(w: Dictionary, wt: Transform3D, rl: float, using: bool, t: float) -> void:
+	# aiming: tuck the right arm away so it never covers the target
+	arms.position = Vector3(0.05, -1.6, 0.0).lerp(Vector3(0.14, -1.72, 0.06), smoothstep(0.0, 1.0, ads_f))
+	var inv := arms.transform.affine_inverse()
+	var g := inv * wt
+	var gb := g.basis.orthonormalized()
+	var cb := inv.basis
+	var steep: float = wpn.steep
+	arm_rig.grab("R", g.origin, gb * Vector3(0.0, -steep, -1.0), gb * Vector3(0.05, 1.0, -steep), cb * Vector3(0.9, -1.0, 0.1), wpn.get("thick", 0.026), 0.07)
+	arm_rig.curl("R", 0.85, 0.4 if fire_cd <= 0.0 else 0.75, 0.55)
+	var elbow := cb * Vector3(-0.5, -1.0, 0.1)
 	for k in _bottle:
 		_bottle[k].visible = using and use_kind == k
 	if using:
 		var u: float = 1.0 - use_t / USE_TIME[use_kind]
 		var up := smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.92, 1.0, u))
-		var hold := Vector3(-0.1, -0.12, -0.34) if use_kind == "drink" else Vector3(-0.06, -0.16, -0.38)
-		lh = Vector3(-0.3, -0.5, -0.2).lerp(hold + Vector3(0, sin(t * 15.0) * 0.004, 0), up)
+		var hold := Vector3(-0.05, -0.1, -0.36) if use_kind == "drink" else Vector3(-0.06, -0.14, -0.4)
+		var at := Vector3(-0.3, -0.5, -0.2).lerp(hold + Vector3(0, sin(t * 15.0) * 0.004, 0), up)
 		var tilt := (0.3 + smoothstep(0.15, 0.7, u) * 0.9) if use_kind == "drink" else 0.15
-		_bottle[use_kind].transform = Transform3D(Basis.from_euler(Vector3(tilt, 0.15, 0.1)), lh + Vector3(0.035, 0.065, -0.03))
-	_arm(_arm_l, lh, Vector3(-0.32, -0.45, 0.2), wt.basis, 0.35)
-
-func _arm(n: MeshInstance3D, at: Vector3, shoulder: Vector3, wb: Basis, roll: float) -> void:
-	var d := (at - shoulder).normalized()
-	var up := wb.y.rotated(d, -roll if n == _arm_r else roll)
-	n.transform = Transform3D(Basis.looking_at(d, up), at)
+		_bottle[use_kind].transform = Transform3D(Basis.from_euler(Vector3(tilt, 0.15, 0.1)), at)
+		arm_rig.grab("L", inv * at, cb * Vector3(0.8, 0.1, -0.6), cb * Vector3(0, 1, 0.1), elbow, 0.055)
+		arm_rig.curl("L", 0.5)
+	elif _throw > 0.0:
+		var at := Vector3(-0.22, -0.2, -0.3).lerp(Vector3(-0.12, 0.02, -0.55), sin(_throw * PI))
+		arm_rig.grab("L", inv * at, cb * Vector3(0.1, 0.6, -0.8), cb * Vector3(1, 0, 0), elbow)
+		arm_rig.curl("L", 0.25)
+	elif w.kind == "melee":
+		arm_rig.grab("L", g * Vector3(0, 0, 0.1), gb * Vector3(0.0, -0.3, -1.0), gb * Vector3(0, 1, -0.3), elbow, 0.026, 0.07)
+		arm_rig.curl("L", 0.9)
+	elif w.id == "m1911":
+		var a := (g * Vector3(-0.012, -0.018, -0.012)).lerp(g * Vector3(-0.03, -0.2, 0.03), rl)
+		arm_rig.grab("L", a, gb * Vector3(0.55, -0.35, -0.75), gb * Vector3(0.0, 1.0, -0.3), elbow, 0.036, 0.07)
+		arm_rig.curl("L", 0.75, -1.0, 0.3)
+	else:
+		var a: Vector3 = wpn.left
+		var mv: Vector3 = wpn.mag.position - wpn.mag_rest if wpn.mag else Vector3.ZERO
+		if wpn.has("pump"): a += mv
+		a = a.lerp(wpn.mag_hold + mv, rl)
+		arm_rig.grab("L", g * a, gb * Vector3(0.66, 0.12, -0.74), gb * Vector3(-0.74, 0.1, -0.66), elbow, 0.03, 0.075)
+		arm_rig.curl("L", 0.62, -1.0, 0.35)

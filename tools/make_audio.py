@@ -123,4 +123,26 @@ for b in range(8):
     if b % 2: 
         for k, f in enumerate((8, 9.514, 11.99, 8)): put(bar + (2 + k * 0.5) * beat, np.sin(2 * np.pi * r * f * t(0.6)) * env(0.6, 0.18, 0.005) * 0.10)
 loop('music', np.tanh(norm(m) * 1.6), 0.7)
+# Dance loop: 116 bpm, 4 bars of clavinet funk with an octave bass, claps and an open hat.
+beat = 60 / 116; D = beat * 16; N = int(SR * D); m = np.zeros(N)
+def pluck(f, d, tau): return np.tanh(saw(f, d, 18) * env(d, tau, 0.002) * 1.8)
+bass = [(0, 1), (0.75, 1), (1.5, 2), (2, 1), (2.75, 1.189), (3.25, 1.335), (3.5, 2)]
+stab = [0.5, 1.25, 1.75, 2.5, 3.0, 3.75]
+for b, r in enumerate((55, 55, 73.42, 65.41)):
+    bar = b * 4 * beat
+    for at, k in bass: put(bar + at * beat, pluck(r * k, 0.28, 0.11) * 0.42)
+    for i, at in enumerate(stab):
+        for q in (4, 4.757, 5.993): put(bar + at * beat, pluck(r * q, 0.14, 0.035 if i % 2 else 0.06) * 0.075)
+    for q in range(4):
+        put(bar + q * beat, sweep(0.3, 170, 48, 0.03) * env(0.3, 0.11) * 0.95)
+        put(bar + (q + 0.5) * beat, band(noise(0.2), 7000, 15000) * env(0.2, 0.05) * 0.16)
+    for s_ in range(16): put(bar + s_ * beat / 4, band(noise(0.05), 8000, 15000) * env(0.05, 0.012) * (0.10 if s_ % 2 else 0.06))
+    for q in (1, 3):
+        for o in (0, 0.011, 0.023): put(bar + q * beat + o, band(noise(0.2), 900, 5000) * env(0.2, 0.045) * 0.22)
+    for k, f in enumerate((8, 9.514, 10.68, 11.99, 10.68, 9.514) if b % 2 else (11.99, 0, 10.68, 0, 9.514, 8)):
+        if f: put(bar + (0.5 + k * 0.5) * beat, (np.sin(2 * np.pi * r * f * t(0.3)) + 0.4 * np.sign(np.sin(2 * np.pi * r * f * t(0.3)))) * env(0.3, 0.09, 0.004) * 0.085)
+loop('dance', np.tanh(norm(m) * 1.7), 0.75)
+# Stadium horn for killstreaks.
+def horn(d): return sum(saw(f, d, 16) for f in (466, 587, 470)) * np.clip(t(d) / 0.01, 0, 1) * np.clip((d - t(d)) / 0.05, 0, 1)
+save('airhorn', mix(1.2, (0, horn(0.12)), (0.16, horn(0.12)), (0.32, horn(0.6))), 0.6, 1.8)
 print('ok')

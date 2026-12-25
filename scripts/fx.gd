@@ -8,6 +8,7 @@ var _idx := {}
 var _tracers: Array = []
 var _decals: Array[Decal] = []
 var _di := 0
+var _max_decals := 48
 var _flash: Array[OmniLight3D] = []
 var _fi := 0
 var _dot: Texture2D
@@ -66,7 +67,7 @@ func setup(r: Node3D) -> void:
 		t.visible = false
 		root.add_child(t)
 		_tracers.append({n = t, life = 0.0})
-	for i in [0, 24, 48, 64, 96][Game.level()]:
+	for i in 96:
 		var d := Decal.new()
 		d.visible = false
 		d.distance_fade_enabled = true
@@ -206,11 +207,18 @@ func impact(pos: Vector3, n: Vector3, decal := true) -> void:
 	if decal:
 		mark(pos, n, _hole, randf_range(0.07, 0.11))
 
+## How many bullet marks stay on the walls (0 = none).
+func set_decals(n: int) -> void:
+	_max_decals = n
+	for i in range(n, _decals.size()):
+		_decals[i].visible = false
+
 func mark(pos: Vector3, n: Vector3, tex: Texture2D, size: float) -> void:
-	if root == null or _decals.is_empty():
+	if root == null or _max_decals == 0:
 		return
+	_di %= _max_decals
 	var d := _decals[_di]
-	_di = (_di + 1) % _decals.size()
+	_di = (_di + 1) % _max_decals
 	d.texture_albedo = tex
 	d.size = Vector3(size, 0.12 if size < 1.0 else 1.0, size)
 	var up := n

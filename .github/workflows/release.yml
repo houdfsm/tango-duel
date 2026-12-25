@@ -1,0 +1,43 @@
+# Builds the Windows app and publishes it as a release when a version tag (v1.0.0, ...) is pushed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      V: 4.8-stable
+      TPL: 4.8.stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot and check its checksums
+        run: |
+          mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
+          B=https://github.com/godotengine/godot/releases/download/$V
+          for f in SHA512-SUMS.txt Godot_v${V}_linux.x86_64.zip Godot_v${V}_export_templates.tpz; do curl -sSfLO --retry 3 "$B/$f" & done; wait
+          grep -E "(linux.x86_64.zip|_${V}_export_templates.tpz|v${V}_export_templates.tpz)$" SHA512-SUMS.txt | grep -v mono > sums
+          test "$(wc -l < sums)" -eq 2
+          sha512sum -c sums
+          unzip -q Godot_v${V}_linux.x86_64.zip && mv Godot_v${V}_linux.x86_64 godot
+          T="$HOME/.local/share/godot/export_templates/$TPL"; mkdir -p "$T"
+          unzip -qj Godot_v${V}_export_templates.tpz templates/version.txt 'templates/windows_*_x86_64*.exe' -d "$T"
+      - name: Build
+        run: |
+          G="$RUNNER_TEMP/g/godot"
+          sed -i 's#shader_baker/enabled=true#shader_baker/enabled=false#' export_presets.cfg   # needs a graphics card
+          "$G" --headless --path . --import 2>&1 | tee import.log
+          ! grep -q "SCRIPT ERROR" import.log
+          "$G" --headless --path . -s tools/check.gd
+          mkdir -p build/TangoDuel
+          "$G" --headless --path . --export-release Windows build/TangoDuel/TangoDuel.exe
+          test "$(stat -c %s build/TangoDuel/TangoDuel.exe)" -gt 180000000
+          cd build && zip -qr TangoDuel-Windows.zip TangoDuel
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/TangoDuel-Windows.zip --title "Tango Duel ${GITHUB_REF_NAME#v}" --notes "Download **TangoDuel-Windows.zip**, extract it, and run **TangoDuel.exe**. Windows 10 or 11, 64-bit. Game created by Tango."

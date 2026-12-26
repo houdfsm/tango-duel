@@ -152,7 +152,7 @@ func _build() -> void:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 8)
 	v.add_child(r)
-	for t: Array in [["WEAPONS", _weapons], ["CONTROLS", _controls], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
+	for t: Array in [["WEAPONS", _weapons], ["CONTROLS", func() -> void: main.add_child(Controls.new())], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
 		var b := UI.button(t[0], t[1], false, 20)
 		b.custom_minimum_size = Vector2(109, 42)
 		for st in ["normal", "hover", "pressed"]:
@@ -246,21 +246,6 @@ func _weapons() -> void:
 		_robot.hold(_dummy.cur))
 	main.add_child(a)
 
-func _controls() -> void:
-	var v := _popup("CONTROLS")
-	var K := Game.key_label
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 36)
-	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "%s, or CTRL while sprinting" % K.call("slide")], ["Change sight / scope", K.call("scope")],
-		["Reload", K.call("reload")], ["Weapons (buy them before a round)", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Dance (1 - 8 picks the move)", K.call("dance")], ["Big map", K.call("map")], ["Render stats", "F3"], ["Pause", "ESC"]]:
-		var a := UI.label(r[0], 21, Color(0.78, 0.82, 0.88), false)
-		a.custom_minimum_size.x = 300
-		g.add_child(a)
-		g.add_child(UI.label(r[1], 21, Color.WHITE))
-	v.add_child(g)
-	_close(v)
-
 func _credits() -> void:
 	var v := _popup("CREDITS")
 	var add := func(t: String, s: int, c: Color, b := true) -> void:
@@ -271,7 +256,7 @@ func _credits() -> void:
 	add.call("TANGO", 104, Color.WHITE)
 	add.call("Made with Godot Engine 4.8", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Characters and dances: Microsoft Rocketbox (MIT)", 20, Color(0.85, 0.88, 0.93), false)
-	add.call("Weapons: Stein Indie, 3dmodelscc0, OpenGameArt RPG-7 (CC0)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Weapons: Tango Arms, Stein Indie, 3dmodelscc0, OpenGameArt (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Footsteps: Fantozzi, Corsica_S (CC0)   /   Online: Godot Iroh (MIT)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Gun sounds: The Free Firearm Sound Library (CC0)", 20, Color(0.85, 0.88, 0.93), false)

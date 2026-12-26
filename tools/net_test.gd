@@ -54,7 +54,7 @@ func _init() -> void:
 		await physics_frame
 		if not is_instance_valid(g): break
 		if g.shop and g.shop.left < 29.0 - Net.me:       # one after the other
-			for i in [0, 1, 6, 4, 2, 3]:
+			for i in [0, 1, 2, 9, 4, 3]:
 				if g.shop.purse.buy_gun(i): break
 			shops += 1
 			g.shop.close()

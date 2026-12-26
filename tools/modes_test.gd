@@ -59,7 +59,7 @@ func _fights() -> void:
 	var m: Node = await start(1)
 	var p: CharacterBody3D = m.player
 	ok("gun game: first weapon", p.weapon().id == "mp5", p.weapon().id)
-	p.select(9)
+	p.select(11)
 	ok("gun game: cannot pick another", p.weapon().id == "mp5")
 	for i in 9:
 		m.bot.take(999.0, p, "TEST", false, p.eye())

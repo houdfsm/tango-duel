@@ -42,6 +42,10 @@ func _chain(a: int, b: int, c: int) -> Dictionary:
 		fa = (rest[a].basis.inverse() * Basis(u, n, u.cross(n))).orthonormalized().inverse(),
 		fb = (rest[b].basis.inverse() * Basis(l, n, l.cross(n))).orthonormalized().inverse()}
 
+## Where an arm starts.
+func shoulder(d: String) -> Vector3:
+	return rest[_limb["arm" + d].a].origin
+
 ## Turns one bone to a rotation given in skeleton space.
 func face(b: int, g: Basis) -> void:
 	var p := sk.get_bone_parent(b)

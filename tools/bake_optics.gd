@@ -7,12 +7,15 @@ var t := {}                   # surface -> [positions, wear, uv or null]
 var h := 0.0
 
 func _init() -> void:
+	_run()
+	quit()
+
+func _run() -> void:
 	for q: Array in [["dot", 0.03, _dot], ["holo", 0.031, _holo], ["scope4", 0.036, _scope.bind(0.66, 1.0, "TANGO 1.5-4x32")], ["scope8", 0.042, _scope.bind(1.0, 1.12, "TANGO 3-8x50")], ["acog", 0.036, _acog], ["rail", 0.0, _rail.bind(0.058, -0.052, 0.0)], ["rail_s", 0.0, _rail.bind(0.022, -0.024, 0.0)]]:
 		t = {}
 		h = q[1]
 		(q[2] as Callable).call()
-		_save(q[0])
-	quit()
+		_save("optic_" + q[0])
 
 # --- shapes -------------------------------------------------------------------
 
@@ -84,8 +87,8 @@ func prism(s: String, p: PackedVector2Array, z0: float, z1: float, bevel := 0.00
 	loft(s, [lift(mid, z0), lift(i, z0), lift(p, z0 + bevel), lift(p, z1 - bevel), lift(i, z1), lift(mid, z1)], xf, true)
 
 ## A window frame: the outside `o`, the hole `i`.
-func frame(s: String, o: PackedVector2Array, i: PackedVector2Array, z0: float, z1: float, b := 0.0008) -> void:
-	loft(s, [lift(inset(i, -b), z0), lift(inset(o, b), z0), lift(o, z0 + b), lift(o, z1 - b), lift(inset(o, b), z1), lift(inset(i, -b), z1), lift(i, z1 - b), lift(i, z0 + b), lift(inset(i, -b), z0)], Transform3D.IDENTITY, true)
+func frame(s: String, o: PackedVector2Array, i: PackedVector2Array, z0: float, z1: float, b := 0.0008, xf := Transform3D.IDENTITY) -> void:
+	loft(s, [lift(inset(i, -b), z0), lift(inset(o, b), z0), lift(o, z0 + b), lift(o, z1 - b), lift(inset(o, b), z1), lift(inset(i, -b), z1), lift(i, z1 - b), lift(i, z0 + b), lift(inset(i, -b), z0)], xf, true)
 
 ## Rectangle with cut (n = 1) or round corners.
 func rect(x0: float, y0: float, x1: float, y1: float, r: float, n := 1) -> PackedVector2Array:
@@ -316,10 +319,11 @@ func _acog() -> void:
 
 # --- light, normals, saving --------------------------------------------------------
 
-func _save(name: String) -> void:
+## `reach`: how far crevices darken, `grid`: how often the surface detail repeats per metre.
+func _save(name: String, reach := 0.02, grid := 16.0) -> void:
 	var all := PackedVector3Array()
 	for s: String in t:
-		if s not in ["pane", "paint"]: all.append_array(t[s][0])
+		if s not in ["pane", "paint", "bore"]: all.append_array(t[s][0])
 	var tm := TriangleMesh.new()
 	tm.create_from_faces(all)
 	var dirs := PackedVector3Array()
@@ -357,14 +361,14 @@ func _save(name: String) -> void:
 					var c := d.dot(n)
 					if c < 0.08: continue
 					sum += c
-					var hit := tm.intersect_ray(pos[i] + n * 0.00012, d)
-					open += c * (1.0 if hit.is_empty() else clampf((hit.position as Vector3).distance_to(pos[i]) / 0.02, 0.0, 1.0))
+					var hit := tm.intersect_ray(pos[i] + n * 0.006 * reach, d)
+					open += c * (1.0 if hit.is_empty() else clampf((hit.position as Vector3).distance_to(pos[i]) / reach, 0.0, 1.0))
 				seen[ak] = open / sum
 			var uv := Vector2.ZERO
 			if t[s][2].size() == pos.size(): uv = t[s][2][i]
 			else:
 				var q := own.abs()
-				uv = (Vector2(pos[i].x, pos[i].z) if q.y > q.x and q.y > q.z else (Vector2(pos[i].z, pos[i].y) if q.x > q.z else Vector2(pos[i].x, pos[i].y))) * 16.0
+				uv = (Vector2(pos[i].x, pos[i].z) if q.y > q.x and q.y > q.z else (Vector2(pos[i].z, pos[i].y) if q.x > q.z else Vector2(pos[i].x, pos[i].y))) * grid
 			st.set_color(Color(seen[ak], t[s][1][i], 0.0))
 			st.set_normal(n)
 			st.set_uv(uv)
@@ -375,5 +379,5 @@ func _save(name: String) -> void:
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays(), [], {}, null, s)
 	im.generate_lods(60.0, 25.0, [])
 	var am := im.get_mesh()
-	ResourceSaver.save(am, "res://assets/guns/optic_%s.res" % name, ResourceSaver.FLAG_COMPRESS)
+	ResourceSaver.save(am, "res://assets/guns/%s.res" % name, ResourceSaver.FLAG_COMPRESS)
 	print("%s surfaces %s tris %d %s" % [name, t.keys(), tris, am.get_aabb()])

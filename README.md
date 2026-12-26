@@ -1,6 +1,6 @@
 # Tango Duel
 
-**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with realistic weapons and scopes, real gun sounds, a weapon shop, human fighters and four game modes. It keeps itself up to date. Game created by Tango.**
+**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with 12 realistic weapons and scopes, real gun sounds, a weapon shop, human fighters, four game modes, and your own keyboard and controller layout. It keeps itself up to date. Game created by Tango.**
 
 ![Main menu](docs/menu.jpg)
 
@@ -15,6 +15,8 @@
 | Blackgate Prison, with the mini map | Sniper scope |
 |---|---|
 | ![](docs/prison.jpg) | ![](docs/scope.jpg) |
+| **The katana** | **Reloading** |
+| ![](docs/katana.jpg) | ![](docs/reload.jpg) |
 | **Sunstone Ruins** | **Rust Harbor** |
 | ![](docs/ruins.jpg) | ![](docs/harbor.jpg) |
 | **Neon District** | **Frostline Bunker** |
@@ -72,10 +74,11 @@ Good to know:
 
 ## Money and weapons
 
-In **Duel** and **Survival** you start with a pistol, a katana and some money. Before every round (or wave) the shop opens for 30 seconds:
+In **Duel** and **Survival** you start with a pistol, a combat knife and some money. Before every round (or wave) the shop opens for 30 seconds:
 
 - Click a weapon twice or press its number to buy it. Do it again to give it back.
-- You can also buy potions, medkits, shield walls, grenades and a full shield.
+- The katana is for sale too.
+- Protection costs money: a light shield (50) or a heavy one (100). You can also buy medkits, steel walls and grenades.
 - Click **READY** or press **B** to start. Online, the round starts as soon as everybody is ready.
 
 | | Duel | Survival |
@@ -94,31 +97,28 @@ You can carry up to $12,000. The bots buy their weapons too. In Gun Game and Par
 The map in the top left corner turns with you. Press **M** for the big one, with everything you can pick up.
 
 - **White arrow:** you. **Coloured arrows:** your friends.
-- **Red arrows:** enemies you can see, or who fired in the last two seconds.
+- **Red arrows:** enemies you can see, who fired in the last two seconds, or who are **making noise**: running, jumping and sliding.
+- Hold **Shift** to walk silently. Nobody hears you, and you stay off their map. Listen for the others: you hear which side their steps come from.
 
 ## Controls
 
-Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The Controls screen in the menu shows the letters for your own keyboard.
+Everything can be changed under **CONTROLS** in the main menu, or **Settings > Customize controls**: one column for keyboard and mouse, one for a controller. If a key is taken, the two actions trade places.
 
-| Action | Key (QWERTY) |
-|---|---|
-| Move / look | W A S D / mouse |
-| Fire / aim | Left click / right click |
-| Jump / sprint / crouch | Space / Shift / Ctrl |
-| Slide | C while moving, or Ctrl while sprinting |
-| Change the sight | V |
-| Reload | R |
-| Weapons | 1 to 0, or mouse wheel |
-| Last weapon | X |
-| Big map | M |
-| Close the shop | B |
-| Drink shield potion (+50 shield) | Q |
-| Medkit (+65 health) | H |
-| Deploy shield wall | E |
-| Throw grenade | G |
-| Dance | T, then 1 to 8 to change the move. Walk or shoot to stop |
-| Render stats | F3 |
-| Pause | Esc |
+Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The Controls screen shows the letters for your own keyboard.
+
+| Action | Key (QWERTY) | Controller |
+|---|---|---|
+| Move / look | W A S D / mouse | Left stick / right stick |
+| Fire, or a quick cut with a blade | Left click | RT |
+| Aim, or a slow, heavy strike with a blade | Right click | LT |
+| Jump, and climb onto things up to chest height | Space | A |
+| Silent walk, or hold your breath in a scope | Shift | L3 |
+| Crouch, or slide while running | Ctrl | B |
+| Reload | R | X |
+
+The Controls screen lists all the others, such as medkit, wall, grenade, map, sights and dances. **F3** shows the render stats, and **Esc** pauses.
+
+**Aiming:** click once to aim and once more to stop, or hold the button. Choose in **Settings > Aiming / scope**.
 
 ## Game modes
 
@@ -131,13 +131,15 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 
 ## What is in the game
 
-- **10 weapons plus grenades:** AK-47, M4A1, MP5, MAC-10, pump shotgun, M700 sniper, M14, RPG-7, M1911, katana.
-- **Human fighters** with motion-captured movement that aim, reload, drink, crouch and fall like people.
+- **12 weapons plus grenades:** AK-47, M4A1, MP5, MAC-10, pump shotgun, M700 sniper, M14, RPG-7, M1911, Desert Eagle, combat knife, katana.
+- **Rifles take time, some weapons take one shot:** the AK-47, M4A1 and MP5 do 20 damage to the body and 35 to the head. One hit in the head from the Desert Eagle or the sniper kills, even through a full shield. So does the heavy strike of the katana.
+- **Every weapon reloads in its own way**, by itself when it is empty. The screen warns you when you run low. The pistol never runs out.
+- **The lighter the weapon, the faster you run:** the knife is the fastest, then the katana, the pistols, the submachine guns and the rifles. The rocket launcher is the slowest.
+- **Human fighters** with motion-captured movement that aim, reload, heal, crouch and fall like people.
 - **8 dances.** The bot sometimes puts its gun down and joins you. If it wins, it dances over you.
-- **Shields:** potions to drink and energy walls to place. More of both spawn around each map.
+- **Cover you bring yourself:** two folding steel walls with a window of armoured glass at the start of every round.
 - **5 maps** full of places to hide: Rust Harbor, Sunstone Ruins, Neon District, Frostline Bunker and **Blackgate Prison**, a ruined cell block with watchtowers and barbed wire. Houses, trenches of sandbags, wrecks, rooftops and tunnels.
 - **4 bot levels:** Easy, Normal, Hard, Insane. The bot only reacts to what it can see or hear.
-
 - **Sliding:** slide under fire, and jump out of a slide to keep your speed.
 - **Real gun sounds:** recordings of real rifles, pistols and shotguns, with their echo, and duller from far away.
 - **Real footsteps** for stone, sand and snow. Their volume has its own slider in Settings.
@@ -148,13 +150,7 @@ Press **V** to change the sight on your weapon: iron sights, red dot, 2X hologra
 
 Scopes work like real ones: a round lens with an etched reticle and the distance to the target. Your breathing moves the aim, so hold **Shift** to hold your breath for a steady shot.
 
-Bullets go where you point. **Settings > Aim assist** has three levels:
-
-- **Off:** nothing helps you.
-- **Normal** (default): near misses still hit, and the mouse slows down a little over an enemy.
-- **Strong:** the same, but more generous.
-
-The crosshair turns red when it is on an enemy.
+Bullets go where you point, and nothing helps you: there is no aim assist.
 
 ## Graphics: Low, Normal, High
 
@@ -171,7 +167,7 @@ The crosshair turns red when it is on an enemy.
 
 Brightness is matched between the levels, and has its own slider in Settings. **Dynamic resolution** lowers the resolution a little when the graphics card cannot keep up.
 
-Measured at 1920x1080 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** about 88 to 108 FPS, **High** about 50 to 64 FPS, depending on the map. If it runs slowly, choose Low.
+Measured at 1920x1080 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** about 87 to 110 FPS, **High** about 60 to 68 FPS in a busy fight, depending on the map. If it runs slowly, choose Low.
 
 The game only draws what you are looking at: things outside your view or hidden behind walls are skipped. Press **F3** in a match to see how much is being drawn.
 
@@ -192,6 +188,8 @@ To build the app yourself: **Editor > Manage Export Templates > Download**, then
 | `scripts/weapons.gd` | Weapon stats and models |
 | `scripts/modes.gd` | Game modes, party rules, jokes |
 | `scripts/fighter.gd`, `rig.gd` | The human body: posing, dances, falling |
+| `scripts/motion.gd` | How weapons move: reloading and blade attacks |
+| `scripts/controls.gd` | The screen to change keys and controller buttons |
 | `scripts/arena.gd` | The five maps |
 | `scripts/purse.gd`, `armory.gd` | Money and prices, the weapon screen and shop |
 | `scripts/minimap.gd` | Mini map and big map |
@@ -209,7 +207,7 @@ godot --headless --path . -s tools/flow_test.gd
 godot --headless --path . -s tools/modes_test.gd
 ```
 
-After changing a map, a weapon or a sight, run `tools/bake_optics.gd` and `tools/bake_ui.tscn` again: they make the sight models, the weapon pictures and the mini maps.
+After changing a map, a weapon or a sight, run `tools/bake_optics.gd`, `tools/bake_gear.gd` and `tools/bake_ui.tscn` again: they make the sights, the Desert Eagle, the knife and the equipment, the weapon pictures and the mini maps.
 
 `tools/net_test.gd` lets several copies on one computer play an online match by themselves. The first lines of the file show how.
 
@@ -220,6 +218,7 @@ After changing a map, a weapon or a sight, run `tools/bake_optics.gd` and `tools
 - Engine: [Godot](https://godotengine.org) (MIT)
 - Characters and animations: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT)
 - Weapons: [Stein Indie](https://stein-indie.itch.io/classic-weapons-pack), [3dmodelscc0](https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack), [Low Poly RPG7](https://opengameart.org/content/low-poly-rpg7) (all CC0)
+- Desert Eagle, combat knife and equipment models: made for this game
 - Textures, skies, katana and prop models: [Poly Haven](https://polyhaven.com) (CC0)
 - Font: Rajdhani by Indian Type Foundry (SIL Open Font License, see `assets/fonts/OFL.txt`)
 - Full licence texts: [THIRD_PARTY.txt](THIRD_PARTY.txt)
@@ -233,8 +232,8 @@ After changing a map, a weapon or a sight, run `tools/bake_optics.gd` and `tools
 Set the new number in `project.godot` (`config/version`) and `export_presets.cfg`, commit and push. Then push the same number as a tag, and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
 
 ```
-git tag v1.4.1
-git push origin v1.4.1
+git tag v1.5.1
+git push origin v1.5.1
 ```
 
 Players get the new version by themselves the next time they start the game.

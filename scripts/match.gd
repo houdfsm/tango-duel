@@ -126,7 +126,9 @@ func _rehearse() -> void:
 	if cm == null:
 		return
 	var at := cm.global_transform * Vector3(0, 0, -4.0)
-	var props: Array[Node3D] = [Barrier.new(), Grenade.new()]
+	var cut := Motion.streak()
+	Motion.trail(cut.mesh, Weapons.LIST[Weapons.KATANA], false, 1.0, float(Weapons.LIST[Weapons.KATANA].wait))
+	var props: Array[Node3D] = [Barrier.new(), Grenade.new(), cut, Weapons.gear("gear_medkit"), Weapons.gear("gear_plate")]
 	for n in props:
 		n.process_mode = Node.PROCESS_MODE_DISABLED
 		add_child(n)
@@ -134,11 +136,15 @@ func _rehearse() -> void:
 	for id: String in ["spark", "dust", "blue", "muzzle", "fire", "smoke", "debris"]:
 		Fx.burst(id, at)
 	Fx.flash(at, Color.WHITE, 1.0, 5.0)
+	for i in 3:
+		Fx.flare(at, Vector3.UP, 0.3)
+		Fx.casing(["shell_rifle", "shell_pistol", "shell_shot"][i], at, Basis.IDENTITY, Vector3.ZERO)
 	Fx.tracer(at, at + Vector3(0, 0, 3))
 	Fx.mark(at, Vector3.UP, Fx._hole, 0.1)
 	Fx.mark(at, Vector3.UP, Fx._scorch, 1.0)
 	hud.rehearse(true)
 	for i in 8:
+		Fx.flare(at, Vector3.UP, 0.3)
 		await get_tree().process_frame
 	hud.rehearse(false)
 	for n in props:
@@ -163,7 +169,7 @@ func _loadout(a: Actor) -> Array:
 ## Puts a weapon in somebody's hands without the switching animation.
 func _hand(a: Actor, i: int) -> void:
 	a.cur = i
-	a.reload_t = 0.0
+	a.pause_reload()
 	if a == player: player._show(i)
 	a.body.hold(i)
 
@@ -332,6 +338,7 @@ func _apply_rule() -> void:
 		a.jump_k = rule.get("jump", 1.0)
 		a.dance_heal = rule.get("heal", 0.0)
 		a.allowed = _loadout(a)
+		a.start_shield = 0.0 if shops() else 50.0      # with a shop, a shield is something you buy
 		a.inf_ammo = rule.has("only")
 		a.body.silly = rule.has("silly")
 		a.speed_k = rule.get("speed", 1.0)
@@ -356,8 +363,8 @@ func _countdown(title: String) -> void:
 	live = true
 
 func _arm(a: Actor, level: int) -> void:
-	a.allowed = Modes.ids([Modes.LADDER[clampi(level, 0, 9)]])
-	a.reload_t = 0.0
+	a.allowed = Modes.ids([Modes.LADDER[clampi(level, 0, Modes.LADDER.size() - 1)]])
+	a.pause_reload()
 	if a.cur != a.allowed[0]:
 		a.select(a.allowed[0])
 
@@ -427,10 +434,10 @@ func _respawn(v: Actor) -> void:
 # --- survival --------------------------------------------------------------------
 
 const KINDS := {
-	grunt = {name = "SOLDIER", size = 1.0, hp = 30.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
-	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 16.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
-	giant = {name = "GIANT", size = 1.45, hp = 125.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
-	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 30.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
+	grunt = {name = "SOLDIER", size = 1.0, hp = 60.0, speed = 1.0, only = [], dmg = 0.35, pts = 100},
+	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 30.0, speed = 1.05, only = ["katana"], dmg = 0.28, pts = 150},
+	giant = {name = "GIANT", size = 1.45, hp = 320.0, speed = 0.75, only = ["shotgun", "m14", "mac10"], dmg = 0.4, pts = 400},
+	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 60.0, speed = 0.85, only = ["rpg7"], dmg = 0.25, pts = 250},
 }
 
 func _play_survival() -> void:
@@ -459,7 +466,6 @@ func _play_survival() -> void:
 		points += wave * 250
 		_pay(player, Purse.WIN / 3 + wave * 150)
 		player.hp = minf(player.max_hp, player.hp + 50.0)
-		player.shield = minf(100.0, player.shield + 50.0)
 		for k: String in Actor.MAX_ITEMS:
 			player.items[k] = mini(Actor.MAX_ITEMS[k], player.items[k] + 1)
 		for i in player.ammo.size():
@@ -505,7 +511,7 @@ func _survival_tick(delta: float) -> void:
 		b.inf_ammo = true
 		b.resize(k.size, 1.0)
 		_respawn(b)
-		b.items = {drink = 0, medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
+		b.items = {medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
 		b.dmg_mult = Game.diff().dmg * k.dmg
 		b.speed_k = Game.diff().speed * k.speed
 		# they know roughly where you are, so the action never dries up
@@ -737,7 +743,7 @@ func _on_settings() -> void:
 func _input(e: InputEvent) -> void:
 	if over:
 		return
-	if e.is_action_pressed("ui_cancel") and _pause == null:
+	if e.is_action_pressed("pause") and _pause == null:
 		_open_pause()
 		get_viewport().set_input_as_handled()
 	elif e.is_action_pressed("map") and hud.visible:
@@ -820,16 +826,9 @@ func _look() -> void:
 	bot.global_position = player.global_position + Basis(Vector3.UP, player.yaw) * Vector3(-0.9, 0, -3.0)
 	bot.yaw = player.yaw + PI - 0.35
 	var n := int(_run + 0.45)
-	if n < 10:
-		player.select(n)
-		bot.select(n)
-		player.ads = false
-	else:
-		player.select([0, 4, 7, 3, 9][mini(n - 10, 4)])
-		player.ads = n < 14
-		if n >= 14 and not player.busy(): 
-			player.shield = 20
-			player.use("drink")
+	player.select(n % Weapons.LIST.size())
+	bot.select(n % Weapons.LIST.size())
+	player.ads = n >= Weapons.LIST.size()
 
 ## Test hook: --shot=<folder> saves frames and a frame-time report.
 func _capture(delta: float) -> void:

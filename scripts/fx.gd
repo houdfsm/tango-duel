@@ -11,6 +11,11 @@ var _di := 0
 var _max_decals := 48
 var _flash: Array[OmniLight3D] = []
 var _fi := 0
+var _cases: Array = []         # empty cartridges in the air
+var _ci := 0
+var _flares: Array[MeshInstance3D] = []
+var _fl_i := 0
+var _flare_tex: Texture2D
 var _dot: Texture2D
 var _hole: Texture2D
 var _scorch: Texture2D
@@ -38,6 +43,8 @@ func clear() -> void:
 	_tracers.clear()
 	_decals.clear()
 	_flash.clear()
+	_cases.clear()
+	_flares.clear()
 	cam_shake = 0.0
 
 func setup(r: Node3D) -> void:
@@ -75,6 +82,29 @@ func setup(r: Node3D) -> void:
 		d.distance_fade_length = 6.0
 		root.add_child(d)
 		_decals.append(d)
+	for i in 14:
+		var c := MeshInstance3D.new()
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c.visible = false
+		root.add_child(c)
+		_cases.append({n = c, life = 0.0, v = Vector3.ZERO, spin = Vector3.ZERO})
+	if _flare_tex == null: _flare_tex = _star()
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fm.albedo_texture = _flare_tex
+	fm.albedo_color = Color(3.2, 2.2, 1.2)
+	var fq := QuadMesh.new()
+	fq.material = fm
+	for i in 6:
+		var f := MeshInstance3D.new()
+		f.mesh = fq
+		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		f.visible = false
+		root.add_child(f)
+		_flares.append(f)
 	for i in 4:
 		var l := OmniLight3D.new()
 		l.light_energy = 0.0
@@ -154,6 +184,59 @@ func burst(id: String, pos: Vector3, dir := Vector3.UP) -> void:
 	p.global_transform = Transform3D(facing(dir), pos)
 	p.restart()
 
+## The picture of a muzzle flash: a hot core with ragged tongues.
+func _star() -> Texture2D:
+	var n := 128
+	var img := Image.create(n, n, true, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var v := (Vector2(x, y) + Vector2(0.5, 0.5)) / n * 2.0 - Vector2.ONE
+			var r := v.length()
+			var a := v.angle()
+			var ray := 0.26 + 0.5 * pow(absf(sin(a * 2.5 + 0.6)), 5.0) + 0.24 * pow(absf(sin(a * 4.0 + 2.0)), 7.0)
+			var f := clampf(1.0 - r / ray, 0.0, 1.0)
+			var core := clampf(1.0 - r / 0.3, 0.0, 1.0)
+			var e := clampf(f * 0.75 + core * core * 1.4, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 0.55 + 0.45 * core, 0.25 + 0.75 * core * core, e))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func flare(pos: Vector3, dir: Vector3, wide: float) -> void:
+	if root == null:
+		return
+	var f := _flares[_fl_i]
+	_fl_i = (_fl_i + 1) % _flares.size()
+	var cm := get_viewport().get_camera_3d()
+	var look := (cm.global_position - pos).normalized() if cm else -dir
+	f.global_transform = Transform3D(Basis(facing(-look)).rotated(look, randf() * TAU).scaled(Vector3.ONE * wide * randf_range(0.85, 1.2)), pos + dir * wide * 0.12)
+	f.set_meta("t", 0.045)
+	f.visible = true
+
+## An empty cartridge: jumps out, tumbles, bounces once on the floor below and is gone.
+func casing(kind: String, pos: Vector3, b: Basis, carry: Vector3) -> void:
+	if root == null:
+		return
+	var c: Dictionary = _cases[_ci]
+	_ci = (_ci + 1) % _cases.size()
+	var proto: MeshInstance3D = _case_model(kind)
+	c.n.mesh = proto.mesh
+	for i in proto.mesh.get_surface_count():
+		c.n.set_surface_override_material(i, proto.get_surface_override_material(i))
+	c.n.global_transform = Transform3D(b.orthonormalized(), pos)
+	c.v = b.orthonormalized() * Vector3(randf_range(1.6, 2.4), randf_range(1.3, 2.0), randf_range(-0.2, 0.7)) + carry * 0.8
+	c.spin = Vector3(randf_range(-14, 14), randf_range(-22, 22), randf_range(-10, 10))
+	c.life = 1.1
+	c.floor = pos.y - 1.5
+	c.n.visible = true
+
+var _case_models := {}
+func _case_model(kind: String) -> MeshInstance3D:
+	if not _case_models.has(kind) or not is_instance_valid(_case_models[kind]):
+		_case_models[kind] = Weapons.gear(kind)
+		root.add_child(_case_models[kind])
+		_case_models[kind].visible = false
+	return _case_models[kind]
+
 func flash(pos: Vector3, col: Color, energy: float, rng: float, t := 0.06) -> void:
 	if root == null:
 		return
@@ -195,6 +278,22 @@ func tracer(from: Vector3, to: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	cam_shake = maxf(0.0, cam_shake - delta * maxf(1.2, cam_shake * 4.0))
+	for f in _flares:
+		if f.visible:
+			var left: float = f.get_meta("t") - delta
+			f.set_meta("t", left)
+			if left <= 0.0: f.visible = false
+	for c: Dictionary in _cases:
+		if c.life > 0.0:
+			c.life -= delta
+			c.v.y -= 9.8 * delta
+			var n: MeshInstance3D = c.n
+			n.global_position += c.v * delta
+			n.global_basis = (Basis.from_euler(c.spin * delta) * n.global_basis).orthonormalized()
+			if n.global_position.y < c.floor and c.v.y < 0.0:
+				c.v = Vector3(c.v.x * 0.4, -c.v.y * 0.3, c.v.z * 0.4)
+				c.spin *= 0.5
+			if c.life <= 0.0: n.visible = false
 	for t: Dictionary in _tracers:
 		if t.life > 0.0:
 			t.t += delta * 260.0

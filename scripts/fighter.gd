@@ -14,7 +14,6 @@ var anim: AnimationPlayer
 var gun_holder: Node3D
 var wpn := {}
 var wpn_i := -1
-var bottle: MeshInstance3D
 var medkit: MeshInstance3D
 var emote := ""
 var silly := false
@@ -27,8 +26,10 @@ var _aim := 1.0               # 1 = holds the gun, 0 = the animation has the who
 var _leg := 0.0
 var _speed := 0.0
 var _kick := 0.0
-var _swing := 0.0
-var _swing_side := 1.0
+var _swing := -1.0
+var _swing_side := -1.0
+var _strong := false
+var _streak: MeshInstance3D
 var _crouch := 0.0
 var _air := 0.0
 var _limp: PhysicalBoneSimulator3D
@@ -83,11 +84,11 @@ func _init(a: Actor, which := "soldier") -> void:
 	sk.add_child(_mod)
 	gun_holder = Node3D.new()
 	sk.add_child(gun_holder)
-	bottle = Props.bottle("drink")
-	medkit = Props.bottle("medkit")
-	for p: Node3D in [bottle, medkit]:
-		p.visible = false
-		sk.add_child(p)
+	_streak = Motion.streak()
+	sk.add_child(_streak)
+	medkit = Weapons.gear("gear_medkit")
+	medkit.visible = false
+	sk.add_child(medkit)
 	var vis := VisibleOnScreenNotifier3D.new()
 	vis.aabb = AABB(Vector3(-1.2, 0, -1.2), Vector3(2.4, 2.4, 2.4))
 	vis.screen_entered.connect(func() -> void: on_screen = true)
@@ -95,10 +96,12 @@ func _init(a: Actor, which := "soldier") -> void:
 	add_child(vis)
 	actor.fired.connect(func(w: Dictionary) -> void:
 		if w.kind == "melee":
-			_swing = 1.0
+			_swing = 0.0
+			_strong = actor.heavy
 			_swing_side = -_swing_side
 		else:
-			_kick = minf(1.0, _kick + 0.3 + w.kick * 0.14))
+			_kick = minf(1.0, _kick + 0.3 + w.kick * 0.14)
+			_eject(w))
 	actor.switched.connect(func(i: int) -> void: hold(i))
 
 func _ready() -> void:
@@ -138,6 +141,14 @@ func hold(i: int) -> void:
 	gun_holder.add_child(wpn.node)
 	if ghost:
 		set_ghost(true)
+
+## Empty cartridges, only for fighters close enough to notice.
+func _eject(w: Dictionary) -> void:
+	var cm := get_viewport().get_camera_3d()
+	if first_person or not on_screen or not wpn.has("port") or cm == null or cm.global_position.distance_squared_to(global_position) > 200.0:
+		return
+	var x: Transform3D = wpn.node.global_transform
+	Fx.casing("shell_shot" if w.id == "shotgun" else ("shell_rifle" if w.id in ["ak47", "m4a1", "m14", "m700"] else "shell_pistol"), x * (wpn.port as Vector3), x.basis, actor.velocity)
 
 func muzzle() -> Vector3:
 	return wpn.node.global_transform * (wpn.muzzle as Vector3) if wpn.has("node") else actor.eye()
@@ -210,7 +221,6 @@ func die(push: Vector3) -> void:
 	emote = ""
 	if _disco:
 		_disco.visible = false
-	bottle.visible = false
 	medkit.visible = false
 	if ghost:
 		set_ghost(false)
@@ -286,7 +296,9 @@ func _process(delta: float) -> void:
 	_speed = lerpf(_speed, lv.length(), minf(1.0, delta * 12.0))
 	_air = move_toward(_air, 0.0 if actor.on_ground() else 1.0, delta * 6.0)
 	_kick = move_toward(_kick, 0.0, delta * 6.0)
-	_swing = move_toward(_swing, 0.0, delta * 3.0)
+	if _swing >= 0.0:
+		_swing += delta
+		if _swing > 2.0: _swing = -1.0
 	_crouch = lerpf(_crouch, actor.crouch_f, minf(1.0, delta * 14.0))
 	_aim = move_toward(_aim, 0.0 if emote != "" else 1.0, delta * 5.0)
 	var want := 0.0
@@ -353,7 +365,6 @@ func _pose(_delta: float) -> void:
 	sk.set_bone_pose_scale(_b["Head"], Vector3.ONE * actor.big_head)
 	gun_holder.visible = _aim > 0.5
 	if _aim <= 0.01:
-		bottle.visible = false
 		medkit.visible = false
 		return
 	var k := smoothstep(0.0, 1.0, _aim)
@@ -378,11 +389,12 @@ func _pose(_delta: float) -> void:
 			rig.reach("leg" + d, f.origin, Vector3(0.12 * sg, 0.1 + sl * 1.2, 1.0))
 			rig.face(_b[d + " Foot"], f.basis)
 	var w := actor.weapon()
-	var small: bool = w.id == "m1911" or w.id == "mac10"
+	var pistol: bool = w.id in ["m1911", "deagle"]
+	var small: bool = pistol or w.id == "mac10"
 	var pitch := clampf(actor.pitch, -1.2, 1.2)
 	var yw := -_leg
 	var blade := 0.0 if small else -0.42
-	if w.kind == "melee": blade = -0.2
+	if w.kind == "melee": blade = -0.15 + (0.5 * Motion.bump(_swing, w.wait, 0.25) * _swing_side if _swing >= 0.0 and not _strong else 0.0)
 	# spine: square up to the target while keeping a little of the run's sway
 	for e: Array in [["Spine1", 0.55], ["Spine2", 1.0]]:
 		var b: int = _b[e[0]]
@@ -398,7 +410,7 @@ func _pose(_delta: float) -> void:
 	var gp := g * Basis(Vector3.RIGHT, pitch)
 	var neck := sk.get_bone_global_pose(_b["Neck"]).origin
 	var off := Vector3(0.075, -0.045, -0.31)
-	if small: off = Vector3(0.03, -0.02, -0.5 if w.id == "m1911" else -0.42)
+	if small: off = Vector3(0.03, -0.02, -0.5 if pistol else -0.42)
 	elif w.id == "rpg7": off = Vector3(0.13, 0.03, -0.24)
 	var rx := _kick * 0.1
 	var ry := 0.0
@@ -410,10 +422,6 @@ func _pose(_delta: float) -> void:
 		off += Vector3(-0.02, -0.16, 0.05) * _low
 		rx -= 0.5 * _low
 		ry += 0.35 * _low
-	if actor.want_sprint and _speed > 6.0 and not actor.ads and actor.last_shot < t - 0.35:
-		off += Vector3(-0.04, -0.06, 0.06)
-		ry += 0.45
-		rx -= 0.1
 	var use := actor.use_t > 0.0
 	if use:
 		off += Vector3(0.05, -0.22, 0.06)
@@ -421,53 +429,57 @@ func _pose(_delta: float) -> void:
 	if actor.equip_t > 0.0:
 		off.y -= actor.equip_t * 0.5
 		rx -= actor.equip_t * 1.5
-	var rl := 0.0
-	if actor.reload_t > 0.0:
-		var u := clampf(1.0 - actor.reload_t / maxf(0.1, w.reload), 0.0, 1.0)
-		rl = smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.8, 1.0, u))
-		rx += rl * 0.3
-		rz -= rl * 0.35
-		if wpn.mag:
-			var out := smoothstep(0.2, 0.4, u) * (1.0 - smoothstep(0.55, 0.75, u))
-			wpn.mag.position = (wpn.mag_rest as Vector3) + Vector3(-0.03, -0.26, 0.04) * out
-	elif wpn.mag:
-		wpn.mag.position = wpn.mag_rest
-	if w.kind == "melee":
-		off = Vector3(0.2, -0.22, -0.36)
-		var q := sin(_swing * PI)
-		rx = 0.95 - q * 1.2
-		ry = 0.3 + (_swing - 0.5) * 2.4 * q * _swing_side
-		off += Vector3(-0.2 * q, 0.14 * q, -0.12 * q)
+	var m := {}
+	if actor.reload_t > 0.0 and w.kind != "melee":
+		m = Motion.refill(w.id, wpn, clampf(1.0 - actor.reload_t / maxf(0.1, w.reload), 0.0, 1.0))
+		off += (m.pos as Vector3) * 0.8
+		rx += m.rot.x * 0.8
+		ry += m.rot.y
+		rz += m.rot.z * 0.8
+	if wpn.get("mag"):
+		wpn.mag.position = (wpn.mag_rest as Vector3) + (m.mag if not m.is_empty() else Vector3.ZERO)
+		wpn.mag.visible = m.get("seen", true)
+	if wpn.get("bolt"):
+		var snap := clampf(_kick * 1.6 - 0.6, 0.0, 1.0) if w.id != "m700" else 0.0
+		wpn.bolt.position = (wpn.bolt_rest as Vector3) + Vector3(0, 0, maxf(snap, m.get("bolt", 0.0)) * float(wpn.get("travel", 0.035)))
 	var gt := Transform3D(gp * Basis.from_euler(Vector3(rx, ry, rz)), neck + gp * off)
+	if w.kind == "melee":
+		var q := Motion.blade(w, _strong, _swing_side, _swing)
+		q.origin += Vector3(0.0, 0.10 - (0.35 if use else 0.0) - actor.equip_t * 0.6, -0.02)
+		gt = Transform3D(gp * q.basis, neck + gp * q.origin)
+		if _swing >= 0.0:
+			_streak.transform = Transform3D(gp, neck + gp * Vector3(0.0, 0.10, -0.02))
+			Motion.trail(_streak.mesh, w, _strong, _swing_side, _swing)
 	gun_holder.transform = gt
 	var gb := gt.basis
 	var steep: float = wpn.get("steep", 0.3)
-	rig.grab("R", gt.origin, gb * Vector3(0.0, -steep, -1.0), gb * Vector3(0.05, 1.0, -steep), g * Vector3(0.75, -1.0, 0.35), wpn.get("thick", 0.026), 0.07)
-	rig.curl("R", 0.85, 0.45, 0.55)
+	if w.kind == "melee":
+		rig.grab("R", gt.origin, gb * Vector3(-0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), g * Vector3(0.75, -1.0, 0.35), 0.022, 0.07)
+		rig.curl("R", 0.98, 0.92, 0.75)
+	else:
+		rig.grab("R", gt.origin, gb * Vector3(0.42 if pistol else 0.0, -steep, -0.9 if pistol else -1.0), gb * Vector3(0.05, 1.0, -steep), g * Vector3(0.75, -1.0, 0.35), wpn.get("thick", 0.026), 0.07)
+		rig.curl("R", 0.85, 0.45, 0.55)
 	var elbow := g * Vector3(-0.55, -1.0, 0.1)
-	bottle.visible = use and actor.use_kind == "drink"
 	medkit.visible = use and actor.use_kind == "medkit"
 	if use:
 		var head := sk.get_bone_global_pose(_b["Head"]).origin
-		var at := head + g * (Vector3(-0.03, 0.02, -0.17) if bottle.visible else Vector3(-0.08, -0.4, -0.3))
+		var at := head + g * Vector3(-0.08, -0.4, -0.3)
 		at.y += sin(t * 9.0) * 0.012
-		rig.grab("L", at, g * Vector3(0.7, 0.2, -0.3), g * Vector3(0, 1, 0), elbow, 0.045)
-		rig.curl("L", 0.55)
-		var it: Node3D = bottle if bottle.visible else medkit
-		it.transform = Transform3D(g * Basis.from_euler(Vector3(1.0 if bottle.visible else 0.2, 0, 0)), at)
+		rig.grab("L", at + g * Vector3(-0.07, 0, 0), g * Vector3(0.7, 0.2, -0.3), g * Vector3(0, 1, 0), elbow, 0.03)
+		rig.curl("L", 0.5)
+		medkit.transform = Transform3D(g * Basis.from_euler(Vector3(-0.3, 0.2, 0)), at)
+	elif w.id == "knife":
+		rig.grab("L", neck + g * Vector3(-0.17, -0.12, -0.34), g * Vector3(0.35, 0.75, -0.6), g * Vector3(0.75, 0.2, 0.6), elbow, 0.02, 0.07)
+		rig.curl("L", 0.72, -1.0, 0.5)
 	elif w.kind == "melee":
-		rig.grab("L", gt * Vector3(0, 0, 0.1), gb * Vector3(0.0, -0.3, -1.0), gb * Vector3(0, 1, -0.3), elbow, 0.026, 0.07)
-		rig.curl("L", 0.9)
-	elif small and w.id == "m1911":
-		var a := gt * Vector3(-0.012, -0.018, -0.012)
-		rig.grab("L", a.lerp(gt * Vector3(-0.05, -0.25, 0.02), rl), gb * Vector3(0.55, -0.35, -0.75), gb * Vector3(0.0, 1.0, -0.3), elbow, 0.036, 0.07)
+		rig.grab("L", gt * Vector3(0, 0, 0.115), gb * Vector3(0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), elbow, 0.022, 0.07)
+		rig.curl("L", 0.98, -1.0, 0.75)
+	elif pistol:
+		var a := Vector3(-0.012, -0.018, -0.012)
+		if not m.is_empty(): a = m.hand
+		rig.grab("L", gt * a, gb * Vector3(0.62, -0.02, -0.75), gb * Vector3(0.0, 1.0, -0.3), elbow, 0.036, 0.07)
 		rig.curl("L", 0.75, -1.0, 0.3)
 	else:
-		var a: Vector3 = wpn.left
-		if wpn.has("pump") and wpn.mag:
-			a += (wpn.mag.position as Vector3) - (wpn.mag_rest as Vector3)
-		var lp := gt * a
-		if rl > 0.0:
-			lp = lp.lerp(gt * (wpn.mag_hold + (wpn.mag.position if wpn.mag else Vector3.ZERO)), rl)
-		rig.grab("L", lp, gb * Vector3(0.66, 0.12, -0.74), gb * Vector3(-0.74, 0.1, -0.66), elbow, 0.03, 0.075)
+		var a: Vector3 = wpn.left if m.is_empty() else m.hand
+		rig.grab("L", gt * a, gb * Vector3(0.66, 0.12, -0.74), gb * Vector3(-0.74, 0.1, -0.66), elbow, 0.03, 0.075)
 		rig.curl("L", 0.62, -1.0, 0.35)

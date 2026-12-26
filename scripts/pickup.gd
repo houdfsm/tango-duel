@@ -1,7 +1,7 @@
 class_name Pickup extends Node3D
 
-const COLORS := {drink = Color(0.15, 0.65, 1.0), medkit = Color(1.0, 0.25, 0.25), health = Color(0.3, 1.0, 0.45), ammo = Color(1.0, 0.7, 0.2), barrier = Color(0.5, 0.45, 1.0), grenade = Color(0.7, 1.0, 0.25)}
-var kind := "drink"
+const COLORS := {medkit = Color(1.0, 0.25, 0.25), health = Color(0.3, 1.0, 0.45), ammo = Color(1.0, 0.7, 0.2), barrier = Color(0.5, 0.45, 1.0), grenade = Color(0.7, 1.0, 0.25)}
+var kind := "ammo"
 var ready_now := true
 var fighters: Array = []
 var idx := -1                  # online: its number, and the host decides who was first
@@ -21,13 +21,9 @@ func _ready() -> void:
 	_vis.position.y = 0.6
 	add_child(_vis)
 	match kind:
-		"drink":
-			var b := Props.bottle("drink")
-			b.scale = Vector3.ONE * 1.8
-			_vis.add_child(b)
 		"medkit", "health":
-			var b := Props.bottle("medkit")
-			b.scale = Vector3.ONE * 1.8
+			var b := Weapons.gear("gear_medkit")
+			b.scale = Vector3.ONE * 2.0
 			_vis.add_child(b)
 		"ammo":
 			var p: Node3D = load("res://assets/models/ammo_box/ammo_box.gltf").instantiate()
@@ -35,17 +31,16 @@ func _ready() -> void:
 			p.position.y = -0.15
 			_vis.add_child(p)
 		"barrier":
-			var k := MeshKit.new()
-			k.box(Mats.flat(Color(0.1, 0.11, 0.13), 0.8, 0.35), Vector3(0.36, 0.1, 0.12), Transform3D.IDENTITY, 0.02)
-			k.box(Mats.glow(col, 4.0), Vector3(0.3, 0.02, 0.125), Transform3D.IDENTITY, 0.0)
-			k.box(Mats.glass(col, 0.35, 1.0), Vector3(0.3, 0.26, 0.015), MeshKit.at(0, 0.18, 0), 0.0)
-			_vis.add_child(k.node())
+			var b := Weapons.gear("gear_wall")
+			b.scale = Vector3.ONE * 0.24
+			b.position.y = -0.2
+			_vis.add_child(b)
 		"grenade":
-			var k := MeshKit.new()
-			for x in [-0.07, 0.07]:
-				k.ball(Mats.flat(Color(0.16, 0.2, 0.12), 0.3, 0.5), Vector3(0.075, 0.09, 0.075), MeshKit.at(x, 0, 0), 14, 10)
-				k.box(Mats.flat(Color(0.5, 0.5, 0.5), 1.0, 0.3), Vector3(0.035, 0.06, 0.035), MeshKit.at(x, 0.1, 0))
-			_vis.add_child(k.node())
+			for x: float in [-0.09, 0.09]:
+				var b := Weapons.gear("frag_body")
+				b.scale = Vector3.ONE * 2.2
+				b.position.x = x
+				_vis.add_child(b)
 	for g in _vis.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = 45.0
 

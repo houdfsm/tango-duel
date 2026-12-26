@@ -13,8 +13,14 @@ const GRAV := 21.0
 const L_WORLD := 1
 const L_ACTOR := 2
 const L_HIT := 4
-const MAX_ITEMS := {drink = 3, medkit = 2, barrier = 2, grenade = 3}
-const USE_TIME := {drink = 1.5, medkit = 2.2}
+const MAX_ITEMS := {medkit = 2, barrier = 3, grenade = 3}
+const START_ITEMS := {medkit = 1, barrier = 2, grenade = 2}
+const USE_TIME := {medkit = 2.2}
+const RUN := 6.3              # running speed; every weapon changes it a little
+const WALK := 2.9             # silent walking
+const NOISY := 3.2            # faster than this, people hear your boots
+const STEP := 0.55            # low things are stepped onto, not walked around
+const EQUIP := 0.36
 
 var display := "BOT"
 var is_player := false
@@ -34,7 +40,7 @@ var remote := false           # moved by somebody else's computer
 var net_floor := true
 var dancing := -1             # index into Fighter.DANCES
 var max_hp := 100.0
-var start_shield := 75.0
+var start_shield := 0.0
 var grav_k := 1.0
 var speed_k := 1.0
 var jump_k := 1.0
@@ -42,7 +48,7 @@ var dance_heal := 0.0
 var allowed: Array = []       # empty = every weapon
 var inf_ammo := false
 var hp := 100.0
-var shield := 50.0
+var shield := 0.0
 var dead := false
 var frozen := true
 var yaw := 0.0
@@ -50,12 +56,12 @@ var pitch := 0.0
 var wish := Vector3.ZERO
 var want_jump := false
 var want_crouch := false
-var want_sprint := false
+var want_walk := false       # silent
 var ads := false
 var crouch_f := 0.0
 var ammo: Array = []
 var cur := 0
-var prev := 8
+var prev := Weapons.PISTOL
 var items := {}
 var fire_cd := 0.0
 var reload_t := 0.0
@@ -71,6 +77,8 @@ var optics := {}              # weapon -> chosen sight
 var recoil_debt := 0.0
 var dmg_mult := 1.0
 var last_shot := -99.0
+var last_noise := -99.0       # when somebody could last hear the boots
+var heavy := false            # the last blade attack was the slow one
 var step_acc := 0.0
 var stats := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0}
 var _shape: CapsuleShape3D
@@ -80,6 +88,7 @@ var _head_shape: SphereShape3D
 var _body_shape: CapsuleShape3D
 var _hit_body: Area3D
 var _was_floor := true
+var _step_t := 0.0
 var _fall_v := 0.0
 
 func _ready() -> void:
@@ -141,8 +150,8 @@ func reset_round() -> void:
 	stop_dance()
 	ammo.clear()
 	for w in Weapons.LIST:
-		ammo.append({mag = w.mag, res = w.res})
-	items = {drink = 2, medkit = 1, barrier = 1, grenade = 2}
+		ammo.append({mag = w.mag, res = w.res, rel = 0.0})
+	items = START_ITEMS.duplicate()
 	fire_cd = 0.0
 	reload_t = 0.0
 	equip_t = 0.0
@@ -152,6 +161,9 @@ func reset_round() -> void:
 	slide_t = 0.0
 	slide_f = 0.0
 	want_slide = false
+	_step_t = 0.0
+	last_noise = -99.0
+	last_shot = -99.0
 	recoil_debt = 0.0
 	velocity = Vector3.ZERO
 	collision_layer = L_ACTOR
@@ -190,9 +202,9 @@ func eye() -> Vector3:
 func aim() -> Vector3:
 	return Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3.FORWARD
 
-## Where a shot goes before spread. The player overrides this with aim assist.
-func shot_dir(_w: Dictionary) -> Vector3:
-	return aim()
+## The weapons in your hands and on your back, in the order of the number keys.
+func slots() -> Array:
+	return range(Weapons.LIST.size()).filter(can_use)
 
 func can_use(i: int) -> bool:
 	return allowed.is_empty() or i in allowed
@@ -201,7 +213,7 @@ func dance(i: int) -> void:
 	if dead or busy():
 		return
 	dancing = i
-	reload_t = 0.0
+	pause_reload()
 	if body:
 		body.dance(Fighter.DANCES[i][0])
 
@@ -235,10 +247,22 @@ func _remote_tick(delta: float) -> void:
 	_place_hitboxes()
 	if net_floor and slide_f < 0.3 and not dead:
 		var v := Vector2(velocity.x, velocity.z).length()
-		step_acc += v * delta
-		if v > 0.8 and step_acc > (2.5 if v > 5.6 else 1.9):
-			step_acc = 0.0
-			Sfx.step(global_position, false, crouch_f > 0.5, v > 5.6)
+		_steps(v, delta)
+
+## Boots on the ground. Walking silently or crouched makes no sound and leaves no trace on the map.
+func _steps(v: float, delta: float) -> void:
+	if v < NOISY:
+		step_acc = 1.2
+		return
+	step_acc += v * delta
+	if step_acc > 2.35:
+		step_acc = 0.0
+		last_noise = Time.get_ticks_msec() / 1000.0
+		Sfx.step(global_position, is_player, v)
+
+## Can the others hear this fighter now?
+func noise() -> float:
+	return clampf(1.0 - (Time.get_ticks_msec() / 1000.0 - last_noise - 0.45) / 0.6, 0.0, 1.0)
 
 func _physics_process(delta: float) -> void:
 	if remote:
@@ -252,14 +276,24 @@ func _physics_process(delta: float) -> void:
 		recoil_debt -= r
 		pitch -= r
 	if reload_t > 0.0:
+		var was := reload_t
 		reload_t -= delta
+		var u: float = weapon().reload
+		if was > u * 0.42 and reload_t <= u * 0.42:
+			Sfx.play_at("mag_in", eye(), -6.0)
+		if was > u * 0.2 and reload_t <= u * 0.2 and weapon().id != "rpg7":
+			Sfx.play_at("bolt", eye(), -9.0)
 		if reload_t <= 0.0:
 			var a: Dictionary = ammo[cur]
 			var n := mini(int(weapon().mag) - int(a.mag), a.res)
 			a.mag += n
-			if not inf_ammo:
+			if not inf_ammo and not weapon().has("endless"):
 				a.res -= n
-			Sfx.play_at("mag_in", eye(), -6.0)
+	elif equip_t <= 0.0 and not dead and not frozen and use_t <= 0.0 and dancing < 0 and weapon().kind != "melee":
+		var a: Dictionary = ammo[cur]
+		# an interrupted reload goes on where it stopped; an empty magazine is changed by itself
+		if a.rel > 0.0 or a.mag <= 0 and a.res > 0 and Time.get_ticks_msec() / 1000.0 - last_shot > 0.2:
+			start_reload()
 	if use_t > 0.0:
 		use_t -= delta
 		if use_t <= 0.0:
@@ -273,28 +307,29 @@ func _physics_process(delta: float) -> void:
 		_move(delta)
 
 func _move(delta: float) -> void:
-	var on := is_on_floor()
+	_step_t = maxf(0.0, _step_t - delta)
+	var on := is_on_floor() or _step_t > 0.0
 	if on and not _was_floor and _fall_v < -5.0:
 		Sfx.play_at("land", global_position, -4.0)
+		last_noise = Time.get_ticks_msec() / 1000.0
 		landed(-_fall_v)
 	_was_floor = on
 	_fall_v = velocity.y
 	var dir := Vector3.ZERO if frozen else wish.limit_length(1.0)
-	var spd := 5.0
 	var fwd := dir.dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD)
-	var sprinting := want_sprint and fwd > 0.3 and not ads and not want_crouch and not busy()
-	if sprinting:
-		spd = 7.4
-	spd *= weapon().move * speed_k
+	var top: float = RUN * weapon().move * speed_k
+	var spd := top * (0.86 if fwd < -0.3 else 1.0)
+	if want_walk:
+		spd = WALK * minf(1.0, speed_k)
 	if ads:
-		spd *= 0.62
+		spd *= 0.6
 	if busy():
 		spd *= 0.6
 	slide_t = maxf(0.0, slide_t - delta)
 	slide_cd = maxf(0.0, slide_cd - delta)
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	# Slide: crouch while sprinting, or the slide key while moving at all
-	if on and not frozen and slide_cd <= 0.0 and crouch_f < 0.3 and (want_slide and flat.length() > 2.5 or want_crouch and flat.length() > 6.0):
+	if on and not frozen and slide_cd <= 0.0 and crouch_f < 0.3 and (want_slide and flat.length() > 2.5 or want_crouch and fwd > 0.3 and flat.length() > top * 0.86):
 		flat = _start_slide(flat, dir)
 	want_slide = false
 	if want_crouch and not frozen:
@@ -318,19 +353,59 @@ func _move(delta: float) -> void:
 	if on:
 		if want_jump and not frozen and (crouch_f < 0.6 or slide_t > 0.0):
 			slide_t = 0.0           # jumping out of a slide keeps the speed
-			velocity.y = 7.3 * jump_k
+			velocity.y = maxf(7.3 * jump_k, _climb())
 			_was_floor = false
 	else:
 		velocity.y -= GRAV * grav_k * delta
+	if on and velocity.y <= 0.0 and dir != Vector3.ZERO:
+		_step_up(flat)
+	if _step_t > 0.0 and velocity.y < 0.0:
+		velocity.y = 0.0
+	floor_snap_length = 0.0 if _step_t > 0.0 else 0.35
 	want_jump = false
 	move_and_slide()
-	if on and slide_t <= 0.0:
-		step_acc += flat.length() * delta
-		if step_acc > (2.5 if sprinting else 1.9):
-			step_acc = 0.0
-			Sfx.step(global_position, is_player, crouch_f > 0.5, sprinting)
+	if slide_t > 0.0:
+		last_noise = Time.get_ticks_msec() / 1000.0
+	elif on:
+		_steps(Vector2(get_real_velocity().x, get_real_velocity().z).length(), delta)
 	if global_position.y < -20.0:
 		take(999.0, null, "THE VOID", false, global_position)
+
+## Kerbs, rubble, pallets and low walls: lifts the feet onto them instead of stopping there.
+func _step_up(flat: Vector3) -> void:
+	if flat.length() < 0.5:
+		return
+	var d := flat.normalized()
+	var p := global_position + d * (_shape.radius + 0.1)
+	var h := ray(p + Vector3.UP * (STEP + 0.08) * size, p + Vector3.UP * 0.05, L_WORLD)
+	if not h or (h.normal as Vector3).y < 0.7:
+		return
+	var up: float = (h.position as Vector3).y - global_position.y
+	if up < 0.07 or up > STEP * size or not test_move(global_transform, d * 0.1):
+		return
+	var lifted := global_transform.translated(Vector3.UP * (up + 0.02))
+	if test_move(global_transform, Vector3.UP * (up + 0.02)) or test_move(lifted, d * 0.14):
+		return
+	global_position.y += up + 0.02
+	_step_t = 0.13
+	stepped(up)
+
+## Jumping at something up to chest height pulls you onto it: the speed that takes you there, or 0.
+func _climb() -> float:
+	var d := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	if wish.dot(d) < 0.3:
+		return 0.0
+	for far: float in [0.55, 0.95]:
+		var p := global_position + d * (_shape.radius + far)
+		var h := ray(p + Vector3.UP * 1.95 * size, p + Vector3.UP * 0.9, L_WORLD)
+		if h and (h.normal as Vector3).y > 0.7:
+			var up: float = (h.position as Vector3).y - global_position.y
+			if not test_move(global_transform, Vector3.UP * (up + 0.1)):
+				return sqrt(2.0 * GRAV * grav_k * (up + 0.22))
+	return 0.0
+
+func stepped(_h: float) -> void:
+	pass
 
 func _start_slide(flat: Vector3, dir: Vector3) -> Vector3:
 	slide_t = 0.85
@@ -352,28 +427,39 @@ func _can_stand() -> bool:
 
 # --- arsenal ---------------------------------------------------------------
 
+## Another weapon. While one is already on its way up (mouse wheel), the movement just finishes with the new one.
 func select(i: int) -> void:
 	if i == cur or dead or i < 0 or i >= Weapons.LIST.size() or not can_use(i):
 		return
 	cancel_use()
 	stop_dance()
-	prev = cur
+	pause_reload()
+	var fresh := equip_t <= 0.0
+	if fresh: prev = cur
 	cur = i
-	reload_t = 0.0
 	bloom = 0.0
-	equip_t = 0.38
+	equip_t = EQUIP if fresh else maxf(equip_t, 0.14)
 	fire_cd = minf(fire_cd, 0.4)
-	Sfx.play_at("switch", eye(), -8.0)
+	Sfx.play_at("switch", eye(), -8.0 if fresh else -16.0)
 	switched.emit(i)
+
+## Remembers how far a reload got; it continues when the weapon comes back.
+func pause_reload() -> void:
+	if reload_t > 0.0 and cur < ammo.size():
+		ammo[cur].rel = reload_t
+	reload_t = 0.0
 
 func start_reload() -> void:
 	var a: Dictionary = ammo[cur]
 	var w := weapon()
 	if dead or frozen or reload_t > 0.0 or busy() or w.kind == "melee" or a.mag >= w.mag or a.res <= 0:
+		a.rel = 0.0
 		return
-	reload_t = w.reload
-	Sfx.play_at("mag_out", eye(), -6.0)
-	reloading.emit(w.reload)
+	reload_t = a.rel if a.rel > 0.0 else float(w.reload)
+	a.rel = 0.0
+	if reload_t > w.reload * 0.5:
+		Sfx.play_at("mag_out", eye(), -6.0)
+	reloading.emit(reload_t)
 
 ## Cone in degrees. Bullets go where you point; moving, jumping and long bursts cost a little.
 func spread_deg() -> float:
@@ -387,7 +473,8 @@ func spread_deg() -> float:
 		mv *= 0.5
 	return (s + mv + bloom * (0.35 if ads else 1.0)) * lerpf(1.0, 0.7, crouch_f)
 
-func try_fire(edge: bool) -> bool:
+## `strong`: the slow, deadly attack of a blade.
+func try_fire(edge: bool, strong := false) -> bool:
 	var w := weapon()
 	if dead or frozen or fire_cd > 0.0 or equip_t > 0.0 or reload_t > 0.0 or (not w.auto and not edge):
 		return false
@@ -402,23 +489,26 @@ func try_fire(edge: bool) -> bool:
 			Sfx.play_at("empty", eye(), -6.0)
 			fire_cd = 0.25
 		return false
+	stats.shots += 1
+	if w.kind == "melee":
+		heavy = strong
+		fire_cd = 60.0 / float(w.hrpm if heavy else w.rpm)
+		Sfx.blade(w.id, heavy, is_player, eye())
+		_slash(w, heavy)
+		_tell("swing", [aid, cur, heavy])
+		fired.emit(w)
+		return true
 	fire_cd = 60.0 / w.rpm
 	last_shot = Time.get_ticks_msec() / 1000.0
-	stats.shots += 1
 	if is_player:
 		Sfx.shot(w.id, true)
 	else:
 		Sfx.shot(w.id, false, muzzle())
-	if w.kind == "melee":
-		_slash(w)
-		_tell("swing", [aid, cur])
-		fired.emit(w)
-		return true
 	a.mag -= 1
 	var from := eye()
 	var mz := muzzle()
 	var sp := deg_to_rad(spread_deg())
-	var b := Fx.facing(shot_dir(w))
+	var b := Fx.facing(aim())
 	if w.kind == "gun":
 		var hit_any := false
 		var ends := PackedVector3Array()
@@ -440,7 +530,7 @@ func try_fire(edge: bool) -> bool:
 					var dm: float = w.dmg * lerpf(1.0, w.fall, clampf((dist - w.r0) / (w.r1 - w.r0), 0.0, 1.0))
 					var hd: bool = o.get_meta("head")
 					if hd:
-						dm *= w.head
+						dm = w.get("fatal", dm * float(w.head))
 					if not tot.has(v):
 						tot[v] = [0.0, false, end]
 					tot[v][0] += dm
@@ -472,6 +562,7 @@ func try_fire(edge: bool) -> bool:
 		Fx.root.add_child(pr)
 	bloom = minf(bloom + w.bloom, 1.1)
 	Fx.burst("muzzle", mz, aim())
+	Fx.flare(mz, aim(), clampf(0.16 + w.kick * 0.05, 0.16, 0.42))
 	Fx.flash(mz, Color(1, 0.72, 0.4), 2.6, 7.0)
 	var k := deg_to_rad(w.kick) * (0.75 if ads else 1.0) * lerpf(1.0, 0.75, crouch_f)
 	if is_player:
@@ -485,24 +576,31 @@ func try_fire(edge: bool) -> bool:
 		fire_cd = 0.3
 	return true
 
-func _slash(w: Dictionary) -> void:
-	await get_tree().create_timer(0.09, false).timeout
-	if dead:
+func _slash(w: Dictionary, strong: bool) -> void:
+	var hand := cur
+	await get_tree().create_timer(w.hwait if strong else w.wait, false).timeout
+	if dead or cur != hand:
 		return
+	var far: float = w.r0 + (0.25 if strong else 0.0)
+	var front := Basis(Vector3.UP, yaw) * Vector3.FORWARD
 	for f: Actor in foes:
 		if f.dead:
 			continue
 		var to := f.global_position + Vector3.UP * f.size - eye()
 		var flat := Vector3(to.x, 0, to.z)
-		if to.length() < w.r0 + 0.3 * f.size and (flat.length() < 0.7 or flat.normalized().dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD) > 0.5) and not ray(eye(), f.eye(), L_WORLD):
+		if to.length() < far + 0.3 * f.size and (flat.length() < 0.7 or flat.normalized().dot(front) > 0.5) and not ray(eye(), f.eye(), L_WORLD):
+			var dm: float = w.hdmg if strong else w.dmg
+			# from behind, the knife needs only one push
+			if strong and w.has("back") and (Basis(Vector3.UP, f.yaw) * Vector3.FORWARD).dot(flat.normalized()) > 0.45:
+				dm = w.back
 			stats.hits += 1
-			Sfx.play_at("slash_hit", f.eye(), 0.0)
-			_land(f, w.dmg, false, f.global_position + Vector3.UP * 1.2 * f.size)
+			Sfx.play_at("slash_hit", f.eye(), 2.0 if strong else 0.0, 0.85 if strong else 1.0)
+			_land(f, dm, false, f.global_position + Vector3.UP * 1.2 * f.size)
 			return
-	var h := ray(eye(), eye() + aim() * w.r0, L_WORLD)
+	var h := ray(eye(), eye() + aim() * far, L_WORLD)
 	if h:
 		if h.collider.has_method("absorb"):
-			h.collider.absorb(w.dmg)
+			h.collider.absorb(w.hdmg * 0.5 if strong else w.dmg)
 		Fx.impact(h.position, h.normal, false)
 
 func ray(a: Vector3, b: Vector3, mask := L_WORLD | L_HIT) -> Dictionary:
@@ -514,13 +612,14 @@ func _land(v: Actor, amount: float, head: bool, pos: Vector3) -> void:
 	if v.team == team and v != self:
 		return
 	var on_shield := v.shield > 0.0
+	var real := minf(amount * dmg_mult, v.hp + v.shield)
 	Fx.burst("blue" if on_shield else "spark", pos, (eye() - pos).normalized())
 	v.take(amount * dmg_mult, self, weapon().name, head, eye())
 	if v != self:
-		stats.dmg += amount * dmg_mult
+		stats.dmg += real
 		if head:
 			stats.heads += 1
-		dealt.emit(amount * dmg_mult, head, v.dead, pos, on_shield)
+		dealt.emit(real, head, v.dead, pos, on_shield)
 
 func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3, push := Vector3.ZERO) -> void:
 	if remote:
@@ -559,15 +658,15 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3, p
 # --- items -----------------------------------------------------------------
 
 func use(kind: String) -> void:
-	if dead or frozen or busy() or items[kind] <= 0:
+	if dead or frozen or busy() or items.get(kind, 0) <= 0:
 		return
-	if (kind == "drink" and shield >= 100.0) or (kind == "medkit" and hp >= max_hp):
+	if kind == "medkit" and hp >= max_hp:
 		return
-	reload_t = 0.0
+	pause_reload()
 	stop_dance()
 	use_kind = kind
 	use_t = USE_TIME[kind]
-	Sfx.play_at("drink" if kind == "drink" else "mag_out", eye(), -4.0)
+	Sfx.play_at("deploy", eye(), -12.0, 1.5)
 	item_event.emit(kind, "start")
 
 func cancel_use() -> void:
@@ -578,12 +677,8 @@ func cancel_use() -> void:
 
 func _finish_use() -> void:
 	items[use_kind] -= 1
-	if use_kind == "drink":
-		shield = minf(100.0, shield + 50.0)
-		Sfx.play_at("shield_up", eye(), -4.0)
-	else:
-		hp = minf(max_hp, hp + 65.0)
-		Sfx.play_at("heal", eye(), -4.0)
+	hp = minf(max_hp, hp + 65.0)
+	Sfx.play_at("heal", eye(), -4.0)
 	item_event.emit(use_kind, "done")
 	use_kind = ""
 

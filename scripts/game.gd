@@ -21,26 +21,36 @@ const DIFFS := [
 		react = 0.17, err = 1.1, settle = 0.8, turn = 15.0, dmg = 1.1, burst = 1.2, rest = 0.12, strafe = 1.0, items = 1.0, fov = 160.0, lead = 1.0, head = 0.45, nades = 0.9, speed = 1.05},
 ]
 
-## action -> physical key (int) or mouse button (negative)
-const KEYS := {
-	"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT,
-	"crouch": KEY_CTRL, "reload": KEY_R, "drink": KEY_Q, "medkit": KEY_H, "barrier": KEY_E, "grenade": KEY_G,
-	"last": KEY_X, "dance": KEY_T, "slide": KEY_C, "scope": KEY_V, "score": KEY_TAB, "shop": KEY_B, "map": KEY_M, "stats": KEY_F3,
-	"w1": KEY_1, "w2": KEY_2, "w3": KEY_3, "w4": KEY_4, "w5": KEY_5, "w6": KEY_6, "w7": KEY_7, "w8": KEY_8, "w9": KEY_9, "w10": KEY_0,
-	"fire": -MOUSE_BUTTON_LEFT, "ads": -MOUSE_BUTTON_RIGHT,
-}
+## Every action the player can put on another key: [action, name, key, controller].
+## Keys are physical key codes, mouse buttons are negative. Controller: button number, or 100 + axis * 2 (+1 = positive side).
+const CONTROLS := [
+	["fwd", "MOVE FORWARD", KEY_W, 102], ["back", "MOVE BACK", KEY_S, 103], ["left", "MOVE LEFT", KEY_A, 100], ["right", "MOVE RIGHT", KEY_D, 101],
+	["fire", "FIRE / FAST ATTACK", -MOUSE_BUTTON_LEFT, 111], ["ads", "AIM / HEAVY ATTACK", -MOUSE_BUTTON_RIGHT, 109], ["reload", "RELOAD", KEY_R, JOY_BUTTON_X],
+	["walk", "SILENT WALK / HOLD BREATH", KEY_SHIFT, JOY_BUTTON_LEFT_STICK], ["jump", "JUMP", KEY_SPACE, JOY_BUTTON_A], ["crouch", "CROUCH", KEY_CTRL, JOY_BUTTON_B], ["slide", "SLIDE", KEY_C, JOY_BUTTON_RIGHT_STICK],
+	["next", "NEXT WEAPON", -MOUSE_BUTTON_WHEEL_DOWN, JOY_BUTTON_Y], ["prev", "PREVIOUS WEAPON", -MOUSE_BUTTON_WHEEL_UP, NONE], ["last", "LAST WEAPON", KEY_Q, NONE],
+	["medkit", "USE MEDKIT", KEY_H, JOY_BUTTON_DPAD_UP], ["barrier", "PLACE WALL", KEY_E, JOY_BUTTON_RIGHT_SHOULDER], ["grenade", "THROW GRENADE", KEY_G, JOY_BUTTON_LEFT_SHOULDER],
+	["scope", "CHANGE SIGHT", KEY_V, JOY_BUTTON_DPAD_LEFT], ["shop", "WEAPON SHOP", KEY_B, JOY_BUTTON_DPAD_RIGHT], ["map", "BIG MAP", KEY_M, NONE], ["score", "SCOREBOARD", KEY_TAB, JOY_BUTTON_BACK],
+	["dance", "DANCE", KEY_T, JOY_BUTTON_DPAD_DOWN], ["stats", "SHOW STATISTICS", KEY_F3, NONE],
+	["w1", "WEAPON 1", KEY_1, NONE], ["w2", "WEAPON 2", KEY_2, NONE], ["w3", "WEAPON 3", KEY_3, NONE], ["w4", "WEAPON 4", KEY_4, NONE], ["w5", "WEAPON 5", KEY_5, NONE],
+	["w6", "WEAPON 6", KEY_6, NONE], ["w7", "WEAPON 7", KEY_7, NONE], ["w8", "WEAPON 8", KEY_8, NONE], ["w9", "WEAPON 9", KEY_9, NONE], ["w10", "WEAPON 10", KEY_0, NONE],
+]
+const NONE := -1000
+const PAD_NAMES := {JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_BACK: "BACK", JOY_BUTTON_START: "START", JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
+	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB", JOY_BUTTON_DPAD_UP: "PAD UP", JOY_BUTTON_DPAD_DOWN: "PAD DOWN", JOY_BUTTON_DPAD_LEFT: "PAD LEFT", JOY_BUTTON_DPAD_RIGHT: "PAD RIGHT",
+	100: "L STICK LEFT", 101: "L STICK RIGHT", 102: "L STICK UP", 103: "L STICK DOWN", 104: "R STICK LEFT", 105: "R STICK RIGHT", 106: "R STICK UP", 107: "R STICK DOWN", 109: "LT", 111: "RT"}
 
 ## Measured picture brightness correction per map and level (1 = as lit).
 const EXPOSURE := [[1.0, 1.05, 1.0, 1.07], [1.0, 1.02, 1.0, 1.05], [1.0, 1.73, 1.45, 1.58], [1.0, 1.01, 1.0, 1.03], [1.0, 1.07, 1.0, 0.96]]
 
 signal settings_changed
 
-var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 4, diff = 1, mode = 0, assist = 1, outline = true, best_wave = 0, steps = 0.5, bright = 1.0, update = true, optics = {}, fav = "ak47", name = ""}
+var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 4, diff = 1, mode = 0, outline = true, best_wave = 0, steps = 0.5, bright = 1.0, update = true, optics = {}, fav = "ak47", name = "", aim_toggle = true, keys = {}, pads = {}, pad_sens = 1.0, vibrate = true}
 var args := {}
 var _fade: ColorRect
 var _fade_label: Label
 var _busy := false
 var _quitting := false
+var pad := false              # the last thing touched was a controller
 var loading := false          # a match keeps the curtain closed until it is really ready
 var font_bold: Font = load("res://assets/fonts/Rajdhani-Bold.ttf")
 var font_semi: Font = load("res://assets/fonts/Rajdhani-SemiBold.ttf")
@@ -51,19 +61,17 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=")
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
-	for a in KEYS:
-		InputMap.add_action(a)
-		var k: int = KEYS[a]
-		if k < 0:
-			var m := InputEventMouseButton.new()
-			m.button_index = -k as MouseButton
-			InputMap.action_add_event(a, m)
-		else:
-			var e := InputEventKey.new()
-			e.physical_keycode = k as Key
-			InputMap.action_add_event(a, e)
 	load_cfg()
-	for k in ["map", "diff", "quality", "mode", "assist"]:
+	for c: Array in CONTROLS:
+		InputMap.add_action(c[0], 0.35)
+		_bind(c[0])
+	InputMap.add_action("pause")
+	InputMap.action_add_event("pause", _event(KEY_ESCAPE, false))
+	InputMap.action_add_event("pause", _event(JOY_BUTTON_START, true))
+	for q: Array in [["look_left", 104], ["look_right", 105], ["look_up", 106], ["look_down", 107]]:
+		InputMap.add_action(q[0], 0.12)
+		InputMap.action_add_event(q[0], _event(q[1], true))
+	for k in ["map", "diff", "quality", "mode"]:
 		if args.has(k):
 			cfg[k] = int(args[k])
 	if args.has("nodyn"):
@@ -112,6 +120,7 @@ func quit() -> void:
 		await get_tree().process_frame
 	Weapons.release()
 	Armory.release()
+	Hud.release()
 	Fighter.release()
 	Projectile._meshes.clear()
 	Mats.release()
@@ -129,7 +138,6 @@ func load_cfg() -> void:
 	cfg.diff = clampi(cfg.diff, 0, 3)
 	cfg.quality = clampi(cfg.quality, 0, 3)
 	cfg.mode = clampi(cfg.mode, 0, 3)
-	cfg.assist = clampi(cfg.assist, 0, 2)
 
 func save_cfg() -> void:
 	if args.has("auto") or args.has("shot") or args.has("nosave"):
@@ -164,19 +172,119 @@ func vfov() -> float:
 func diff() -> Dictionary:
 	return DIFFS[cfg.diff]
 
-func key_label(action: String) -> String:
-	var k: int = KEYS[action]
+# --- controls ----------------------------------------------------------------------
+
+static func _event(code: int, joy: bool) -> InputEvent:
+	if joy and code >= 100:
+		var m := InputEventJoypadMotion.new()
+		m.axis = ((code - 100) / 2) as JoyAxis
+		m.axis_value = 1.0 if code % 2 else -1.0
+		return m
+	if joy:
+		var j := InputEventJoypadButton.new()
+		j.button_index = code as JoyButton
+		return j
+	if code < 0:
+		var b := InputEventMouseButton.new()
+		b.button_index = -code as MouseButton
+		return b
+	var k := InputEventKey.new()
+	k.physical_keycode = code as Key
+	return k
+
+func _control(action: String) -> Array:
+	for c: Array in CONTROLS:
+		if c[0] == action: return c
+	return []
+
+## The key (or controller button) an action is on now.
+func bound(action: String, joy := false) -> int:
+	return int((cfg.pads if joy else cfg.keys).get(action, _control(action)[3 if joy else 2]))
+
+func _bind(action: String) -> void:
+	InputMap.action_erase_events(action)
+	for joy: bool in [false, true]:
+		var code := bound(action, joy)
+		if code != NONE:
+			InputMap.action_add_event(action, _event(code, joy))
+	InputMap.action_set_deadzone(action, 0.2 if action in ["fwd", "back", "left", "right"] else 0.35)
+
+## Puts an action on another key. If the key was taken, the two actions trade places.
+func rebind(action: String, code: int, joy: bool) -> void:
+	var d: Dictionary = cfg.pads if joy else cfg.keys
+	var old := bound(action, joy)
+	for c: Array in CONTROLS:
+		if c[0] != action and code != NONE and bound(c[0], joy) == code:
+			d[c[0]] = old
+			_bind(c[0])
+	d[action] = code
+	_bind(action)
+	save_cfg()
+
+func reset_controls() -> void:
+	cfg.keys = {}
+	cfg.pads = {}
+	for c: Array in CONTROLS: _bind(c[0])
+	save_cfg()
+
+## What a key press, click or stick movement would be called in CONTROLS; NONE if it is nothing usable.
+static func code_of(e: InputEvent, joy: bool) -> int:
+	if joy:
+		if e is InputEventJoypadButton and e.pressed: return e.button_index
+		if e is InputEventJoypadMotion and absf(e.axis_value) > 0.6: return 100 + e.axis * 2 + (1 if e.axis_value > 0.0 else 0)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		return e.physical_keycode if e.physical_keycode != 0 else e.keycode
+	elif e is InputEventMouseButton and e.pressed:
+		return -e.button_index
+	return NONE
+
+static func code_name(k: int, joy: bool) -> String:
+	if k == NONE: return "-"
+	if joy: return PAD_NAMES.get(k, "BUTTON %d" % k)
 	if k < 0:
-		return "LMB" if k == -MOUSE_BUTTON_LEFT else "RMB"
+		return {MOUSE_BUTTON_LEFT: "LMB", MOUSE_BUTTON_RIGHT: "RMB", MOUSE_BUTTON_MIDDLE: "MMB", MOUSE_BUTTON_WHEEL_UP: "WHEEL UP", MOUSE_BUTTON_WHEEL_DOWN: "WHEEL DOWN"}.get(-k, "MOUSE %d" % -k)
 	if k == KEY_SPACE: return "SPACE"
 	if k == KEY_SHIFT: return "SHIFT"
 	if k == KEY_CTRL: return "CTRL"
+	if k == KEY_ALT: return "ALT"
 	if k == KEY_TAB: return "TAB"
 	if k >= KEY_0 and k <= KEY_9:
 		return str(k - KEY_0)
 	if DisplayServer.get_name() == "headless":
 		return OS.get_keycode_string(k)
-	return OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(k as Key)).to_upper()
+	var l := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(k as Key)).to_upper()
+	return l if l != "" else OS.get_keycode_string(k).to_upper()
+
+func key_label(action: String) -> String:
+	var joy := pad and bound(action, true) != NONE
+	return code_name(bound(action, joy), joy)
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > 0.5:
+		pad = true
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and e.is_pressed():
+			_focus()
+	elif e is InputEventKey or e is InputEventMouseButton or e is InputEventMouseMotion and e.relative.length() > 3.0:
+		pad = false
+
+## Controller in a menu: something has to be selected before the arrows can move on from it.
+func _focus() -> void:
+	var now := get_viewport().gui_get_focus_owner()
+	var top: Node = get_tree().root
+	for d in get_tree().get_nodes_in_group("popup"):
+		if d.is_visible_in_tree(): top = d.get_parent()
+	if now and now.is_visible_in_tree() and top.is_ancestor_of(now):
+		return
+	for b: Button in top.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and not b.disabled and b.focus_mode == Control.FOCUS_ALL:
+			b.grab_focus()
+			get_viewport().set_input_as_handled()
+			return
+
+func rumble(weak: float, strong_: float, t: float) -> void:
+	if pad and cfg.vibrate:
+		for j in Input.get_connected_joypads():
+			Input.start_joy_vibration(j, weak, strong_, t)
 
 ## 1 Low, 2 Normal, 3 High. Until the player picks one, the graphics card decides.
 func level() -> int:

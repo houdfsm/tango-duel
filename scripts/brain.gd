@@ -35,6 +35,8 @@ var hold_t := 0.0
 var react := 0.5
 var scan := 0.0
 var scan_dir := 0.0
+var sneak := 0.0
+var ears := 0.0
 var dance_t := 0.0
 var dance_roll := 1.5
 
@@ -63,6 +65,7 @@ func new_round() -> void:
 	react = d.react
 	# A different favourite gun each round keeps the duel varied.
 	fav = randi() % 8
+	sneak = randf()
 	if not me.allowed.is_empty():
 		var guns: Array = me.allowed.filter(func(i: int) -> bool: return i not in Purse.BASE)
 		if guns.is_empty():
@@ -72,7 +75,7 @@ func new_round() -> void:
 	dance_roll = randf_range(1.0, 2.5)
 	if Game.args.has("fav"):
 		fav = int(Game.args.fav)
-	me.select(fav if randf() < 0.85 or not me.allowed.is_empty() else Weapons.MELEE)
+	me.select(fav if randf() < 0.85 or not me.allowed.is_empty() else Weapons.KNIFE)
 
 func _on_hurt(_a: float, from: Vector3, _b: bool) -> void:
 	if not seen:
@@ -86,6 +89,18 @@ func _on_heard(w: Dictionary, a: Actor) -> void:
 		var fuzz := 2.5 + 3.0 * (1.0 - float(d.strafe))
 		last_pos = a.global_position + Vector3(randf_range(-fuzz, fuzz), 0, randf_range(-fuzz, fuzz))
 		lost_t = minf(lost_t, 2.0)
+		if goal != Vector3.INF and goal.distance_to(last_pos) > 8.0: goal = Vector3.INF
+
+## Boots nearby: a bot turns towards running feet it cannot see. Silent walking gives nothing away.
+func _listen_steps() -> void:
+	if seen or foe.dead or foe.noise() < 0.9:
+		return
+	var far := me.global_position.distance_to(foe.global_position)
+	if far < 10.0 + 9.0 * float(d.strafe):
+		var fuzz := 0.6 + far * 0.12
+		last_pos = foe.global_position + Vector3(randf_range(-fuzz, fuzz), 0, randf_range(-fuzz, fuzz))
+		lost_t = minf(lost_t, 1.6)
+		if goal != Vector3.INF and goal.distance_to(last_pos) > 5.0: goal = Vector3.INF
 
 func _can_see() -> bool:
 	if foe.dead:
@@ -100,7 +115,7 @@ func _physics_process(delta: float) -> void:
 	if me == null or me.dead or me.frozen or foe.dead:
 		if me:
 			me.wish = Vector3.ZERO
-			me.want_sprint = false
+			me.want_walk = false
 		return
 	_look_t -= delta
 	if _look_t <= 0.0:
@@ -110,6 +125,10 @@ func _physics_process(delta: float) -> void:
 			seen_t = 0.0
 			react = d.react * randf_range(0.8, 1.3)
 		seen = s
+	ears -= delta
+	if ears <= 0.0:
+		ears = 0.35
+		_listen_steps()
 	if seen:
 		seen_t += delta
 		lost_t = 0.0
@@ -184,7 +203,7 @@ func _weapon_choice(delta: float, dist: float) -> void:
 		if i == fav: s += 1.1
 		if i == me.cur: s += 0.5
 		if q.kind == "rocket" and r < 6.0: s -= 5.0
-		if q.id == "m1911": s -= 0.7
+		if q.id == "m1911" and i != fav: s -= 0.7
 		if s > bs:
 			bs = s
 			best = i
@@ -200,8 +219,6 @@ func _items(dist: float) -> void:
 	if safe and me.reload_t <= 0.0 and randf() < d.items * 0.04:
 		if me.hp < 45.0 and me.items.medkit > 0:
 			me.use("medkit")
-		elif me.shield <= 50.0 and me.items.drink > 0:
-			me.use("drink")
 		elif me.hp < 70.0:
 			me.use("medkit")
 	if seen and barrier_t <= 0.0 and me.items.barrier > 0 and me.hp + me.shield < 90.0 and dist > 6.0 and randf() < d.items * 0.05:
@@ -240,7 +257,7 @@ func _move_logic(delta: float, dist: float) -> void:
 	var at := me.global_position
 	var hurt := me.hp + me.shield * 0.6 < 55.0
 	me.want_crouch = false
-	me.want_sprint = false
+	me.want_walk = false
 	var w := me.weapon()
 	if seen:
 		strafe_t -= delta
@@ -269,7 +286,6 @@ func _move_logic(delta: float, dist: float) -> void:
 		var mv := side * float(d.strafe) + to * fb
 		if w.kind == "melee":
 			mv = to + side * 0.25
-			me.want_sprint = true
 		if _blocked(mv):
 			strafe = -strafe if strafe != 0.0 else 1.0
 			mv = -side * float(d.strafe) + to * fb * 0.4
@@ -287,7 +303,7 @@ func _move_logic(delta: float, dist: float) -> void:
 			me.wish = Vector3.ZERO
 			return
 		var picked := Vector3.INF
-		if (hurt or me.shield < 50.0) and randf() < d.items:
+		if (hurt or me.hp < 70.0) and randf() < d.items:
 			var bd := 26.0
 			for p in pickups:
 				if is_instance_valid(p) and p.ready_now and (p.kind != "ammo"):
@@ -311,8 +327,9 @@ func _move_logic(delta: float, dist: float) -> void:
 		me.want_crouch = true
 		return
 	_follow(delta)
-	me.want_sprint = lost_t > 2.0 and me.reload_t <= 0.0
-	if me.want_sprint and randf() < 0.12 * d.strafe * delta:
+	# close to where they heard you, careful bots put their feet down silently
+	me.want_walk = last_pos != Vector3.INF and lost_t > 1.0 and at.distance_to(last_pos) < 11.0 and sneak < float(d.strafe) * 0.6
+	if not me.want_walk and randf() < 0.12 * d.strafe * delta:
 		me.want_slide = true
 
 func _blocked(dir: Vector3) -> bool:
@@ -360,7 +377,7 @@ func _aim_and_fire(delta: float, dist: float) -> void:
 	var target := Vector3.INF
 	if last_pos != Vector3.INF and (seen or lost_t < 0.5):
 		var hgt := 1.05
-		if d.head > 0.0 and w.pel == 1 and fmod(seen_t, 1.6) < 1.6 * d.head:
+		if d.head > 0.0 and w.pel == 1 and not w.has("fatal") and fmod(seen_t, 1.6) < 1.6 * d.head:
 			hgt = 1.6
 		if foe.crouch_f > 0.5:
 			hgt *= 0.68
@@ -402,7 +419,7 @@ func _aim_and_fire(delta: float, dist: float) -> void:
 		return
 	if w.kind == "melee":
 		if dist < 2.4:
-			me.try_fire(true)
+			me.try_fire(true, randf() < 0.3)
 		return
 	if w.kind == "rocket" and dist < 5.0:
 		return

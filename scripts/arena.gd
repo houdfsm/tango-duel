@@ -162,7 +162,7 @@ func kit(k: MeshKit, x: float, y: float, z: float, ry := 0.0, colliders := [], s
 				_occlude(h, q - Vector3.ONE * 0.12)
 
 ## glTF prop. col: "box", "hull" or "".
-func prop(name: String, x: float, y: float, z: float, ry := 0.0, sc := 1.0, col := "box", far := 55.0, rx := 0.0) -> void:
+func prop(name: String, x: float, y: float, z: float, ry := 0.0, sc := 1.0, col := "box", far := 0.0, rx := 0.0) -> void:
 	if not _prop_cache.has(name):
 		_prop_cache[name] = load("res://assets/models/%s/%s.gltf" % [name, name])
 	for e in _each(Vector3(x, y, z), ry):
@@ -285,7 +285,7 @@ func sky(hdr: String, rot: float, energy: float, ambient: float, sun_dir: Vector
 	env.fog_density = fog_d
 	env.fog_sky_affect = 0.1
 	env.fog_sun_scatter = 0.15
-	env.volumetric_fog_density = fog_d * 0.45
+	env.volumetric_fog_density = fog_d * 0.9
 	env.volumetric_fog_ambient_inject = 1.0
 	env.volumetric_fog_albedo = fog_col.lightened(0.4)
 	env.volumetric_fog_length = 50.0
@@ -384,7 +384,7 @@ func _bake() -> void:
 	var nm := NavigationMesh.new()
 	nm.agent_radius = 0.5
 	nm.agent_height = 1.75
-	nm.agent_max_climb = 0.25
+	nm.agent_max_climb = 0.5
 	nm.agent_max_slope = 42.0
 	nm.cell_size = 0.25
 	nm.cell_height = 0.25
@@ -743,7 +743,7 @@ func edge_walls() -> void:
 # --- maps ------------------------------------------------------------------------
 
 func _harbor() -> void:
-	sky("qwantani_sunset_puresky", 0.6, 0.55, 0.8, Vector3(-0.72, -0.36, -0.55), Color(1.0, 0.6, 0.34), 1.7, Color(0.3, 0.24, 0.22), 0.009, 0.72)
+	sky("qwantani_sunset_puresky", 0.6, 0.55, 0.8, Vector3(-0.72, -0.36, -0.55), Color(1.0, 0.6, 0.34), 1.7, Color(0.3, 0.24, 0.22), 0.0035, 0.72)
 	ground(Mats.tex("asphalt_02", 5.0, Color(0.6, 0.59, 0.57)))
 	edge_walls()
 	var R := Color(0.45, 0.14, 0.1)
@@ -779,24 +779,13 @@ func _harbor() -> void:
 	container(17.8, 0, -3.2, PI / 2 + 0.12, W)
 	for p in [[-6.5, -5.0, 0.2], [13.2, -7.5, 1.4], [-14.5, 2.2, 0.0], [3.5, -8.6, 1.57], [-3.5, 17.5, 0.1], [-25.0, -24.0, 0.8], [3.0, -24.5, 0.1], [-22.0, 21.0, 1.2]]:
 		prop("concrete_road_barrier_02", p[0], 0, p[1], p[2], 1.0, "box")
-	for p in [[-5.9, -9.2, 0.3, "Barrel_01"], [-6.6, -9.5, 2.0, "barrel_03"], [14.5, -11.0, 0.6, "barrel_03"], [15.1, -11.5, 0.0, "Barrel_01"], [-15.0, -11.3, 0.9, "Barrel_01"]]:
-		prop(p[3], p[0], 0, p[1], p[2], 1.15)
-	prop("wooden_crate_02", -8.0, 0, -13.0, 0.3, 1.9)
-	prop("wooden_crate_02", -8.1, 0.88, -13.0, 0.5, 1.7)
 	prop("old_military_crate", 12.0, 0, 3.4, 1.4, 1.6)
 	prop("covered_car", -18.0, 0, -3.5, 0.2, 1.05)
 	prop("covered_car", 30.5, 0, -21.0, 1.2, 1.05)
-	prop("portable_generator", 6.6, 0, -15.6, 0.4, 1.3)
-	prop("old_tyre", -12.0, 0, 11.6, 0.4, 1.1, "", 35)
-	prop("trashbag", -15.6, 0, -7.6, 0.7, 1.2, "", 35)
 	# Warehouse: two halls you can cut through
 	house(Cb, Rf, Fl, -8.0, -29.5, 18.0, 10.0, 4.2, {s = [[-5.5, 3.2, 0.0, 3.0], [1.5, 2.0, LOW, TOP], [6.0, 1.8, 0.0, DOOR]], n = [[5.0, 1.8, 0.0, DOOR], [-4.0, 2.4, LOW, TOP]], e = [[0.0, 1.8, 0.0, DOOR]], w = [[1.5, 1.8, 0.0, DOOR]]}, Color(1.0, 0.72, 0.42))
 	wall(Cb, -7.0, -29.5, 9.2, 4.2, PI / 2, [[2.6, 1.8, 0.0, DOOR]])
-	prop("wooden_crate_02", -14.6, 0.04, -32.4, 0.2, 1.9)
-	prop("wooden_crate_02", -13.0, 0.04, -32.8, 1.2, 1.7)
 	prop("old_military_crate", -10.6, 0.04, -28.0, 0.5, 1.6)
-	prop("wooden_military_crate", -3.0, 0.04, -31.6, 0.1, 1.8)
-	prop("wooden_crate_02", -2.0, 0.04, -27.0, 0.7, 1.8)
 	# Container maze
 	container(12.5, 0, -26.5, 0, O, true)
 	container(12.0, 0, -31.8, 0, G)
@@ -808,7 +797,6 @@ func _harbor() -> void:
 	house(Br, Rf, Fl, -29.5, -8.5, 9.0, 13.0, 3.3, {e = [[-3.8, 1.8, 0.0, DOOR], [0.6, 2.2, LOW, TOP], [4.0, 1.8, 0.0, DOOR]], w = [[-2.0, 2.0, LOW, TOP]], n = [[0.0, 1.8, 0.0, DOOR]], s = [[-1.5, 1.8, 0.0, DOOR]]}, Color(0.75, 0.85, 1.0), 1.4)
 	wall(Br, -29.5, -8.0, 8.2, 3.3, 0.0, [[2.4, 1.7, 0.0, DOOR]], 0.3)
 	prop("old_military_crate", -32.2, 0.04, -13.0, 1.5, 1.6)
-	prop("utility_box_01", -32.6, 0.04, -4.0, PI / 2, 1.3)
 	container(-28.6, 0, 5.4, PI / 2, G, true)
 	container(-33.0, 0, 9.5, PI / 2, O)
 	container(-28.0, 0, 15.5, 0.1, B)
@@ -839,20 +827,20 @@ func _harbor() -> void:
 	lamp(-3.0, 2.2, -13.5, Color(0.5, 0.8, 1.0), 1.3, 5.0)
 	lamp(19.3, 2.2, -29.3, Color(1.0, 0.3, 0.2), 1.3, 5.0)
 	spawn_at(-21.5, -26.5, PI + PI / 4)
-	item("drink", -9.0, 0.05, 6.6)
+	item("grenade", -9.0, 0.05, 6.6)
 	item("medkit", 17.0, 0, -19.0)
 	item("ammo", -15.8, 0, 7.0)
 	item("barrier", -3.0, 0.05, -13.5)
 	item("grenade", 12.4, 0, -9.6)
 	item("medkit", -4.0, 0.05, -29.5)
 	item("ammo", 25.5, 0.05, -32.6)
-	item("drink", -31.0, 0.05, -11.0)
+	item("medkit", -31.0, 0.05, -11.0)
 	twin = false
-	item("drink", 0, 2.6, 0)
+	item("ammo", 0, 2.6, 0)
 	particles(240, 7.0, Vector3(0.7, -0.5, 0.4), Vector2(0.028, 0.028), Color(0.6, 0.57, 0.53, 0.7), Vector3(14, 6, 14), 30.0)
 
 func _ruins() -> void:
-	sky("qwantani_sunset_puresky", 2.4, 0.5, 0.85, Vector3(0.62, -0.42, -0.45), Color(1.0, 0.72, 0.45), 1.6, Color(0.36, 0.28, 0.2), 0.013, 0.7)
+	sky("qwantani_sunset_puresky", 2.4, 0.5, 0.85, Vector3(0.62, -0.42, -0.45), Color(1.0, 0.72, 0.45), 1.6, Color(0.36, 0.28, 0.2), 0.0045, 0.7)
 	ground(Mats.tex("sand_01", 5.0, Color(0.62, 0.52, 0.4)))
 	edge_walls()
 	var S := Mats.tex("sandstone_blocks_05", 2.4, Color(0.7, 0.64, 0.56))
@@ -869,7 +857,7 @@ func _ruins() -> void:
 		h = rng.randf_range(7.5, 13.0)
 		box(K, -H - 2.6 - rng.randf() * 0.8, -0.5, -37 + i * 6.2, 5.5, h, 7.4, rng.randf_range(-0.16, 0.16))
 	for i in 5:
-		prop("namaqualand_boulder_03", -30 + i * 14.0, -0.6, -H + 0.2, i * 1.3, rng.randf_range(1.3, 1.9), "hull", 0)
+		prop("namaqualand_boulder_03", -30 + i * 14.0, -0.6, -H - 1.3, i * 1.3, rng.randf_range(1.3, 1.9), "", 0)
 	twin = false
 	# Temple: raised floor, ramps on two sides, colonnade and broken roof
 	box(P, 0, 0, 0, 11, 1.1, 11, 0, true, false)
@@ -901,13 +889,6 @@ func _ruins() -> void:
 	box(L, 19.0, 0, -15.6, 6.0, 1.9, 5.0)
 	ramp(P, 13.6, 0, -15.6, 2.4, 1.9, 4.9, -PI / 2)
 	box(S, 19.0, 1.9, -13.3, 6.0, 0.9, 0.4)
-	prop("namaqualand_boulder_03", 17.5, -0.3, 2.8, 0.8, 1.1, "hull", 0)
-	prop("namaqualand_boulder_05", -6.2, -0.1, -19.0, 0.3, 2.2, "hull", 0)
-	prop("namaqualand_boulder_05", 20.5, -0.1, 7.6, 2.0, 2.4, "hull", 0)
-	prop("dead_quiver_trunk", -15.8, 0, -12.6, 0.0, 1.7, "box", 0)
-	prop("wooden_crate_02", -16.4, 0, 3.0, 0.4, 1.7)
-	prop("wooden_military_crate", 14.6, 0, -5.8, 0.2, 1.7)
-	prop("wooden_crate_02", 6.6, 0, -9.0, 1.1, 1.8)
 	# The tomb: a dark hall with pillars
 	house(L, L, P, -7.0, -29.5, 17.0, 10.0, 3.8, {s = [[0.0, 2.8, 0.0, 2.8], [-6.0, 1.4, LOW, TOP], [6.0, 1.4, LOW, TOP]], n = [[-5.0, 1.8, 0.0, DOOR]], e = [[1.5, 1.8, 0.0, DOOR]], w = [[0.0, 1.8, 0.0, DOOR]]}, Color(1.0, 0.55, 0.24), 1.7)
 	for p in [[-11.0, -31.3], [-11.0, -27.6], [-3.0, -31.3], [-3.0, -27.6]]:
@@ -919,7 +900,6 @@ func _ruins() -> void:
 	ruin(S, 23.5, -30.5, 8.0, 3.3, PI / 2, 23, 0.6)
 	ruin(S, 18.5, -32.8, 5.0, 2.2, 0.1, 24, 0.6)
 	box(L, 28.6, 0, -25.4, 3.6, 1.2, 1.0, 0.5)
-	prop("wooden_crate_02", 15.0, 0, -31.4, 0.3, 1.9)
 	prop("old_military_crate", 20.8, 0, -27.0, 1.0, 1.6)
 	# House on the west side
 	house(S, null, P, -29.5, -8.0, 9.5, 12.0, 3.3, {e = [[-3.0, 1.8, 0.0, DOOR], [2.5, 2.2, LOW, TOP]], w = [[2.0, 1.6, LOW, TOP]], n = [[1.0, 1.8, 0.0, DOOR]], s = [[-1.0, 1.8, 0.0, DOOR]]})
@@ -928,8 +908,6 @@ func _ruins() -> void:
 	ruin(L, -29.0, 6.6, 9.0, 3.0, 0.2, 31, 0.8)
 	ruin(L, -24.6, 13.0, 7.0, 2.6, PI / 2 + 0.2, 32, 0.8)
 	ruin(L, -31.0, 16.4, 5.0, 2.2, -0.3, 33, 0.8)
-	prop("namaqualand_boulder_05", -31.5, -0.1, 22.0, 1.0, 2.6, "hull", 0)
-	prop("dead_quiver_trunk", -23.5, 0, 20.5, 1.2, 1.9, "box", 0)
 	sandbags(-20.5, -20.5, 3.8, -0.8)
 	sandbags(4.6, -21.2, 4.4, 0.1)
 	sandbags(-22.6, 0.6, 4.4, PI / 2)
@@ -941,22 +919,22 @@ func _ruins() -> void:
 		kit(f, s, 1.1, -2.6)
 	lamp(-3.8, 2.5, -2.6, Color(1, 0.55, 0.2), 2.6, 8.0, false, true)
 	spawn_at(-22.5, -26.5, PI + PI / 4)
-	item("drink", -15.8, 0, 6.6)
+	item("grenade", -15.8, 0, 6.6)
 	item("medkit", 20.0, 1.9, -16.4)
 	item("ammo", 5.0, 0, -15.4)
 	item("barrier", -13.0, 0, -6.0)
 	item("grenade", 15.2, 0, -10.6)
 	item("medkit", -7.0, 0.05, -28.6)
-	item("drink", 18.4, 0, -29.0)
+	item("medkit", 18.4, 0, -29.0)
 	item("ammo", -31.0, 0.05, -10.0)
 	twin = false
-	item("drink", 0, 1.1, 2.6)
+	item("ammo", 0, 1.1, 2.6)
 	smoke(75, -65)
 	smoke(-90, 10)
 	particles(420, 3.2, Vector3(3.4, -0.3, 1.2), Vector2(0.035, 0.035), Color(0.72, 0.58, 0.42, 0.55), Vector3(15, 6, 15), 14.0)
 
 func _neon() -> void:
-	sky("qwantani_night_puresky", 0.0, 0.16, 4.2, Vector3(0.4, -0.8, 0.5), Color(0.45, 0.58, 1.0), 0.45, Color(0.035, 0.04, 0.085), 0.016, 1.0)
+	sky("qwantani_night_puresky", 0.0, 0.16, 4.2, Vector3(0.4, -0.8, 0.5), Color(0.45, 0.58, 1.0), 0.45, Color(0.035, 0.04, 0.085), 0.0055, 1.0)
 	env.glow_intensity = 0.8
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.4, 0.46, 0.66)
@@ -1014,22 +992,14 @@ func _neon() -> void:
 	prop("covered_car", -7.6, 0, -19.2, PI / 2 + 0.1, 1.05)
 	prop("covered_car", 25.0, 0, -5.2, 0.05, 1.05)
 	prop("covered_car", -23.4, 0, 12.5, 0.1, 1.05)
-	prop("metal_trash_can", -10.2, 0, -10.8, PI / 2, 1.15)
-	prop("trashbag", -10.4, 0, -12.6, 0.3, 1.3, "", 35)
-	prop("trashbag", -10.6, 0, -9.1, 1.9, 1.1, "", 35)
-	prop("utility_box_02", 8.9, 0, -9.2, 0.4, 1.25)
-	prop("utility_box_01", -13.0, 0, 13.4, 0.0, 1.3)
 	prop("concrete_road_barrier_02", 14.8, 0, 2.5, 1.45)
 	prop("concrete_road_barrier_02", -4.6, 0, 15.2, 0.1)
-	prop("wooden_crate_02", 14.4, 0, -16.2, 0.4, 1.9)
 	prop("exterior_aircon_unit", -14.6, 4.0, -7.7, PI, 1.0, "", 45)
 	# Garage
 	house(Cb, Cn, Pv, -8.0, -29.5, 17.0, 10.0, 3.9, {s = [[-4.5, 3.4, 0.0, 2.9], [4.5, 3.4, 0.0, 2.9]], n = [[0.0, 1.8, 0.0, DOOR]], e = [[0.0, 1.8, LOW, TOP], [-3.0, 1.7, 0.0, DOOR]], w = [[1.0, 1.8, 0.0, DOOR]]}, Color(0.7, 0.85, 1.0), 1.5)
 	wall(Cb, -8.0, -31.0, 6.0, 3.9, PI / 2, [[-1.6, 1.8, 0.0, DOOR]])
 	neon("GARAGE", -8.0, 3.35, -24.35, 0, Color(1.0, 0.42, 0.1), 0.9)
 	prop("covered_car", -12.6, 0.04, -30.0, 0.05, 1.05)
-	prop("wooden_crate_02", -2.4, 0.04, -31.8, 0.3, 1.9)
-	prop("old_tyre", -4.8, 0.04, -28.0, 0.4, 1.1, "", 35)
 	# Night club
 	house(Fb, Cn, Pv, 19.5, -29.0, 14.0, 10.0, 3.6, {s = [[-4.5, 1.9, 0.0, DOOR], [3.0, 2.6, LOW, TOP]], n = [[4.0, 1.8, 0.0, DOOR]], e = [[0.0, 1.8, 0.0, DOOR]], w = [[1.0, 1.8, 0.0, DOOR]]}, Color(1.0, 0.18, 0.42), 2.4)
 	wall(Fb, 19.0, -30.6, 5.8, 3.6, PI / 2, [[1.2, 1.8, 0.0, DOOR]])
@@ -1043,7 +1013,6 @@ func _neon() -> void:
 	wall(Cb, -28.0, 6.4, 9.0, 2.7, 0.0, [[2.0, 1.9, 0.0, DOOR]])
 	wall(Cb, -25.6, 19.4, 8.0, 2.7, PI / 2, [[0.0, 2.0, 0.0, DOOR]])
 	container(-31.4, 0, 13.4, PI / 2, Color(0.3, 0.32, 0.4), true)
-	prop("wooden_crate_02", -29.0, 0, 21.5, 0.6, 1.9)
 	sandbags(3.0, -21.6, 4.4, 0.05)
 	sandbags(-20.4, -19.4, 3.8, -0.7)
 	fire(-17.0, -21.6)
@@ -1052,21 +1021,21 @@ func _neon() -> void:
 		prop("street_lamp_01", p[0], 0, p[1], p[2], 1.25, "", 0)
 		lamp(p[0], 4.6, p[1], Color(1.0, 0.74, 0.44), 5.0, 14.0, true)
 	spawn_at(-22.0, -26.5, PI + PI / 4)
-	item("drink", 9.6, 0, -13.0)
+	item("grenade", 9.6, 0, -13.0)
 	item("medkit", -20.6, 0, 4.0)
 	item("ammo", -9.6, 0, 11.4)
 	item("barrier", -18.8, 0, -13.2)
 	item("grenade", 15.6, 0, -11.0)
 	item("medkit", 22.0, 0.05, -31.4)
 	item("ammo", -4.0, 0.05, -30.0)
-	item("drink", -31.6, 0.05, -5.0)
+	item("medkit", -31.6, 0.05, -5.0)
 	twin = false
-	item("drink", 0, 3.6, 0)
+	item("ammo", 0, 3.6, 0)
 	item("ammo", 0, 0.05, 2.4)
 	particles(1500, 0.9, Vector3(0.6, -14, 0.3), Vector2(0.008, 0.55), Color(0.5, 0.6, 0.85, 0.2), Vector3(13, 1, 13), 1.0)
 
 func _frost() -> void:
-	sky("kloofendal_overcast_puresky", 0.0, 0.42, 0.95, Vector3(-0.62, -0.5, 0.5), Color(0.86, 0.9, 1.0), 0.8, Color(0.27, 0.31, 0.37), 0.014, 0.72)
+	sky("kloofendal_overcast_puresky", 0.0, 0.42, 0.95, Vector3(-0.62, -0.5, 0.5), Color(0.86, 0.9, 1.0), 0.8, Color(0.27, 0.31, 0.37), 0.005, 0.72)
 	env.ambient_light_energy *= 1.5
 	ground(Mats.tex("snow_02", 5.0, Color(0.74, 0.78, 0.84)))
 	edge_walls()
@@ -1091,7 +1060,7 @@ func _frost() -> void:
 			box(K, px, -0.5, pz, 7.4 if side == 0 else 5.6, h, 5.6 if side == 0 else 7.4, a)
 			box(Sn, px, h - 0.6, pz, 7.7 if side == 0 else 5.9, 0.6, 5.9 if side == 0 else 7.7, a, false)
 	for i in 5:
-		prop("namaqualand_boulder_03", -28 + i * 13.4, -0.5, -H + 0.3, i * 1.7, rng.randf_range(1.1, 1.7), "hull", 0)
+		prop("namaqualand_boulder_03", -28 + i * 13.4, -0.5, -H - 1.2, i * 1.7, rng.randf_range(1.1, 1.7), "", 0)
 	twin = false
 	# Main bunker 16 x 11 with four ways in and a roof you can hold
 	box(Fl, 0, -0.97, 0, 16, 1.0, 11, 0, true, false)
@@ -1110,7 +1079,6 @@ func _frost() -> void:
 		kit(MeshKit.new().box(Mats.flat(Color(0.5, 0.5, 0.5), 0.5, 0.5), Vector3(1.5, 0.08, 0.26), Transform3D.IDENTITY, 0.02).box(Mats.glow(Color(0.8, 0.92, 1.0), 5.0), Vector3(1.35, 0.05, 0.14), MeshKit.at(0, -0.05, 0), 0.0), x, 3.03, -2.5, 0, [], false)
 		lamp(x, 2.6, -2.5, Color(0.75, 0.88, 1.0), 1.5, 7.0)
 	prop("old_military_crate", 4.6, 0.03, -1.0, 0.1, 1.5)
-	prop("wooden_military_crate", 4.6, 0.48, -1.0, 0.3, 1.4)
 	prop("power_box_01", -7.4, 1.2, -3.4, PI / 2, 1.3, "", 30)
 	# Outposts and cover
 	box(Co, -15.6, 0, -8.8, 0.3, 2.9, 6.0)
@@ -1127,12 +1095,6 @@ func _frost() -> void:
 	box(Cb, 17.4, 0, -4.4, 4.0, 1.25, 0.5, -0.2)
 	for p in [[-5.6, -10.4, 0.1], [6.8, -17.2, 0.9], [-14.6, 1.2, 1.5], [21.8, -9.0, 0.5], [-24.0, 4.0, 0.2]]:
 		prop("concrete_road_barrier_02", p[0], 0, p[1], p[2])
-	prop("namaqualand_boulder_05", -3.2, -0.15, -18.2, 0.5, 2.3, "hull", 0)
-	prop("namaqualand_boulder_03", 18.6, -0.4, 2.4, 1.9, 0.95, "hull", 0)
-	prop("barrel_03", -14.6, 0, -10.8, 0.3, 1.15)
-	prop("Barrel_01", -13.7, 0, -11.0, 1.3, 1.15)
-	prop("portable_generator", -14.4, 0, -7.0, PI / 2, 1.3)
-	prop("wooden_crate_02", 8.4, 0, -9.6, 0.4, 1.8)
 	# Barracks
 	house(C, C, Fl, -8.0, -29.5, 18.0, 9.5, 3.2, {s = [[-6.0, 1.8, 0.0, DOOR], [-1.5, 2.2, LOW, TOP], [2.0, 2.2, LOW, TOP], [6.0, 1.8, 0.0, DOOR]], n = [[0.0, 1.8, 0.0, DOOR]], e = [[0.0, 1.8, 0.0, DOOR]], w = [[0.0, 1.8, LOW, TOP]]}, Color(0.8, 0.9, 1.0), 1.4)
 	wall(C, -8.0, -29.5, 8.7, 3.2, PI / 2, [[-2.4, 1.8, 0.0, DOOR]])
@@ -1144,12 +1106,10 @@ func _frost() -> void:
 	box(Sn, 19.5, 4.9, -28.5, 15.4, 0.16, 11.4, 0, false)
 	prop("covered_car", 22.8, 0.04, -29.6, 0.1, 1.05)
 	prop("old_military_crate", 14.8, 0.04, -31.4, 0.2, 1.7)
-	prop("wooden_crate_02", 15.0, 0.04, -26.0, 1.0, 1.9)
 	# Radio hut and trench walls
 	house(Cb, C, Fl, -29.5, -8.0, 9.0, 10.0, 3.1, {e = [[-2.6, 1.8, 0.0, DOOR], [2.2, 2.2, LOW, TOP]], w = [[0.0, 1.8, LOW, TOP]], n = [[1.0, 1.8, 0.0, DOOR]], s = [[-1.0, 1.8, 0.0, DOOR]]}, Color(1.0, 0.25, 0.16), 1.5)
 	box(Sn, -29.5, 3.4, -8.0, 9.2, 0.16, 10.2, 0, false)
 	prop("power_box_01", -33.4, 1.2, -9.4, PI / 2, 1.3, "", 30)
-	prop("wooden_military_crate", -32.4, 0.04, -5.0, 0.3, 1.8)
 	for q in [[-27.0, 5.6, 8.0, 0.1], [-30.0, 10.2, 7.0, -0.1], [-26.0, 15.0, 8.0, 0.15], [-31.0, 20.0, 6.0, 0.0]]:
 		box(Cb, q[0], 0, q[1], q[2], 1.7, 0.5, q[3])
 		box(Sn, q[0], 1.7, q[1], q[2] + 0.1, 0.1, 0.62, q[3], false)
@@ -1159,16 +1119,16 @@ func _frost() -> void:
 	fire(-17.6, -21.8)
 	fire(27.6, -19.6)
 	spawn_at(-22.5, -26.5, PI + PI / 4)
-	item("drink", -13.0, 0, -8.6)
+	item("grenade", -13.0, 0, -8.6)
 	item("medkit", -19.0, 0.05, 6.6)
 	item("ammo", 6.4, 0.05, -3.8)
 	item("grenade", 16.4, 0, -15.2)
 	item("barrier", 2.0, 0, -14.0)
 	item("medkit", -4.0, 0.05, -29.0)
 	item("ammo", 19.0, 0.05, -30.4)
-	item("drink", -30.0, 0.05, -10.6)
+	item("medkit", -30.0, 0.05, -10.6)
 	twin = false
-	item("drink", 0, 3.6, 0)
+	item("ammo", 0, 3.6, 0)
 	smoke(-80, -55)
 	particles(1300, 6.0, Vector3(1.6, -1.9, 0.8), Vector2(0.035, 0.035), Color(0.8, 0.84, 0.9, 0.75), Vector3(14, 6, 14), 18.0)
 
@@ -1188,7 +1148,7 @@ func bunk(x: float, z: float, ry := 0.0) -> void:
 
 ## The prison: a cell block in the middle, yards on both sides, watchtowers in the corners.
 func _prison() -> void:
-	sky("kloofendal_overcast_puresky", 1.0, 0.22, 1.0, Vector3(-0.5, -0.55, -0.6), Color(0.72, 0.82, 0.86), 0.7, Color(0.17, 0.2, 0.2), 0.016, 0.8)
+	sky("kloofendal_overcast_puresky", 1.0, 0.22, 1.0, Vector3(-0.5, -0.55, -0.6), Color(0.72, 0.82, 0.86), 0.7, Color(0.17, 0.2, 0.2), 0.0055, 0.8)
 	env.adjustment_saturation = 0.72
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.56, 0.62, 0.6)
@@ -1260,7 +1220,6 @@ func _prison() -> void:
 	lamp(10.6, 2.6, -6.2, cold, 1.2, 5.5)
 	prop("concrete_road_barrier_02", -12.6, 0.04, 0.5, 1.3)
 	prop("old_military_crate", -6.4, 0.04, -1.6, 0.3, 1.6)
-	prop("wooden_crate_02", -0.9, 0.04, 1.2, 0.5, 1.9)
 	sandbags(-15.0, -1.3, 2.5, 0.2)
 	rubble(D, -8.4, 1.6, 1.6, 41)
 	# --- washroom
@@ -1282,8 +1241,6 @@ func _prison() -> void:
 	# --- vehicle shed on the west side
 	house(C, Rf, Fl, -29.5, 6.0, 10.0, 13.0, 4.0, {e = [[-2.8, 3.6, 0.0, 3.0], [3.8, 1.8, 0.0, DOOR]], n = [[0.0, 1.8, 0.0, DOOR]], s = [[-1.5, 1.8, 0.0, DOOR]], w = []}, dim, 1.6)
 	prop("covered_car", -31.2, 0.04, 8.0, 0.05, 1.05)
-	prop("portable_generator", -26.0, 0.04, 11.2, 0.4, 1.3)
-	prop("wooden_crate_02", -33.0, 0.04, 2.0, 0.4, 1.9)
 	# --- shelled workshop
 	ruin(Br, -28.5, -18.0, 9.0, 3.2, 0.0, 51)
 	ruin(Br, -24.2, -13.6, 7.6, 3.0, PI / 2, 52)
@@ -1300,26 +1257,20 @@ func _prison() -> void:
 	sandbags(22.4, -1.6, 4.4, PI / 2)
 	sandbags(-21.4, -21.8, 3.8, -0.7)
 	sandbags(-21.4, 13.0, 3.8, PI / 2)
-	prop("wooden_crate_02", 5.4, 0, -21.4, 0.4, 1.9)
-	prop("wooden_crate_02", 5.6, 0.88, -21.4, 0.7, 1.7)
-	prop("wooden_military_crate", -1.6, 0, -21.6, 0.2, 1.9)
-	prop("utility_box_02", 24.4, 0, -24.6, PI / 2, 1.3)
-	prop("Barrel_01", -19.0, 0, -11.6, 0.4, 1.15)
-	prop("old_tyre", 10.4, 0, -20.4, 0.4, 1.1, "", 35)
 	fire(-4.6, -18.6)
 	fire(24.6, -19.2)
 	fire(-23.0, -4.0)
 	spawn_at(-25.0, -27.0, PI + PI / 4)
 	item("medkit", -14.875 + 4.25 * 3, 0.05, -5.0)
 	item("ammo", -10.0, 0.05, -25.5)
-	item("drink", 20.0, 0.05, -23.8)
+	item("grenade", 20.0, 0.05, -23.8)
 	item("grenade", -28.4, 0, -13.4)
 	item("barrier", 1.0, 0.05, -31.8)
-	item("drink", -28.0, 0.05, 5.0)
+	item("medkit", -28.0, 0.05, 5.0)
 	item("medkit", 27.8, 0.05, -13.6)
 	item("ammo", 6.0, 3.75, -7.0)
 	twin = false
-	item("drink", 0, 0.05, 0)
+	item("ammo", 0, 0.05, 0)
 	smoke(-75, -50)
 	smoke(60, -80)
 	smoke(95, 40)

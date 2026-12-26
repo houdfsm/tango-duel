@@ -5,13 +5,13 @@ enum { DUEL, GUN_GAME, SURVIVAL, PARTY }
 
 const LIST := [
 	{name = "DUEL", desc = "12 rounds against one bot. Win money, buy better weapons.", col = Color("ff8a3c")},
-	{name = "GUN GAME", desc = "Every kill gives you the next weapon. First to win with the katana.", col = Color("46c3ff")},
+	{name = "GUN GAME", desc = "Every kill gives you the next weapon. The last one is the katana.", col = Color("46c3ff")},
 	{name = "SURVIVAL", desc = "Waves of soldiers, giants and tiny samurai. Spend what you earn between waves.", col = Color("ff5a4f")},
 	{name = "PARTY", desc = "8 rounds, 8 ridiculous rules: big heads, moon jumps, rocket rumble...", col = Color("c77dff")},
 ]
 
 const PARTY_ROUNDS := 8
-const LADDER := ["mp5", "mac10", "ak47", "m4a1", "shotgun", "m14", "m700", "rpg7", "m1911", "katana"]
+const LADDER := ["mp5", "mac10", "ak47", "m4a1", "shotgun", "m14", "m700", "deagle", "m1911", "katana"]
 
 ## grav, speed, jump: multipliers for both. bot_*: only the bot. only: allowed weapons. time: game speed.
 const RULES := [

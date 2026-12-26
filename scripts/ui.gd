@@ -53,6 +53,7 @@ static func dim() -> ColorRect:
 	var d := ColorRect.new()
 	d.color = Color(0.01, 0.015, 0.025, 0.72)
 	d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	d.add_to_group("popup")
 	return d
 
 static func centered(child: Control) -> CenterContainer:
@@ -86,33 +87,44 @@ static func settings(on_close: Callable) -> Control:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim())
 	var p := panel()
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 7)
-	v.custom_minimum_size = Vector2(620, 0)
-	p.add_child(v)
-	v.add_child(label("SETTINGS", 38, ACC))
+	var all := VBoxContainer.new()
+	all.add_theme_constant_override("separation", 14)
+	p.add_child(all)
+	all.add_child(label("SETTINGS", 38, ACC))
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 48)
+	all.add_child(two)
+	var sides: Array[VBoxContainer] = []
+	for i in 2:
+		var q := VBoxContainer.new()
+		q.add_theme_constant_override("separation", 7)
+		q.custom_minimum_size = Vector2(500, 0)
+		two.add_child(q)
+		sides.append(q)
+	var at := [0]
 	var row := func(name: String, c: Control) -> void:
 		var h := HBoxContainer.new()
 		var l := label(name, 21, Color(0.82, 0.86, 0.92), false)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(l)
-		c.custom_minimum_size.x = 310
+		c.custom_minimum_size.x = 270
 		h.add_child(c)
-		v.add_child(h)
+		sides[at[0]].add_child(h)
 	var qd := label(Game.QUALITY_DESC[Game.level()], 16, Color(0.7, 0.75, 0.82), false)
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	qd.custom_minimum_size = Vector2(620, 42)
+	qd.custom_minimum_size = Vector2(500, 42)
 	row.call("Graphics", choice(["Low", "Normal", "High"], Game.level() - 1, func(i: int) -> void:
 		Game.set_opt("quality", i + 1)
 		qd.text = Game.QUALITY_DESC[i + 1]))
-	v.add_child(qd)
-	row.call("Aim assist", choice(["Off", "Normal", "Strong"], Game.cfg.assist, func(i: int) -> void: Game.set_opt("assist", i)))
-	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Automatic updates", "update"], ["Invert mouse Y", "invert"]]:
+	sides[0].add_child(qd)
+	row.call("Aiming / scope", choice(["Click once", "Hold"], 0 if Game.cfg.aim_toggle else 1, func(i: int) -> void: Game.set_opt("aim_toggle", i == 0)))
+	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Automatic updates", "update"], ["Invert looking up and down", "invert"], ["Controller vibration", "vibrate"]]:
 		var c := CheckButton.new()
 		c.button_pressed = Game.cfg[t[1]]
 		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))
 		row.call(t[0], c)
-	for t: Array in [["Brightness", "bright", 0.6, 1.6, 0.02], ["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
+	at[0] = 1
+	for t: Array in [["Brightness", "bright", 0.6, 1.6, 0.02], ["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Controller sensitivity", "pad_sens", 0.2, 3.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
 		var h := HBoxContainer.new()
 		var s := HSlider.new()
 		s.min_value = t[2]
@@ -132,8 +144,15 @@ static func settings(on_close: Callable) -> Control:
 		h.add_child(s)
 		h.add_child(l)
 		row.call(t[0], h)
-	v.add_child(button("BACK", func() -> void:
+	var end := HBoxContainer.new()
+	end.add_theme_constant_override("separation", 10)
+	all.add_child(end)
+	var keys := button("CUSTOMIZE CONTROLS", func() -> void: root.add_child(Controls.new()))
+	var back := button("BACK", func() -> void:
 		root.queue_free()
-		on_close.call(), true))
+		on_close.call(), true)
+	for b: Button in [keys, back]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		end.add_child(b)
 	root.add_child(centered(p))
 	return root

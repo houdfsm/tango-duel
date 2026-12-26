@@ -5,6 +5,7 @@ var fuse := 2.1
 var _blink: MeshInstance3D
 
 func _ready() -> void:
+	add_to_group("frag")
 	collision_layer = 8
 	collision_mask = 1
 	mass = 0.5
@@ -20,16 +21,9 @@ func _ready() -> void:
 	s.radius = 0.07
 	c.shape = s
 	add_child(c)
-	var k := MeshKit.new()
-	var g := Mats.flat(Color(0.16, 0.2, 0.12), 0.3, 0.5, 0.3)
-	k.ball(g, Vector3(0.055, 0.068, 0.055), Transform3D.IDENTITY, 16, 10)
-	for i in 5:
-		k.lathe(g, [Vector2(0.054, -0.004), Vector2(0.0595, 0), Vector2(0.054, 0.004)], MeshKit.at(0, -0.04 + i * 0.02, 0, PI / 2), 14)
-	k.box(Mats.flat(Color(0.5, 0.5, 0.5), 1.0, 0.3), Vector3(0.026, 0.04, 0.026), MeshKit.at(0, 0.08, 0))
-	k.box(Mats.flat(Color(0.5, 0.5, 0.5), 1.0, 0.3), Vector3(0.014, 0.09, 0.006), MeshKit.at(0.04, 0.05, 0, 0, 0, 0.35))
-	add_child(k.node())
+	add_child(Weapons.gear("frag_body"))
 	var b := MeshKit.new()
-	b.ball(Mats.glow(Color(1, 0.1, 0.05), 9.0), Vector3.ONE * 0.016, MeshKit.at(0, 0.105, 0), 8, 6)
+	b.ball(Mats.glow(Color(1, 0.1, 0.05), 6.0), Vector3.ONE * 0.008, MeshKit.at(0, 0.058, 0), 8, 6)
 	_blink = b.node()
 	add_child(_blink)
 	body_entered.connect(func(_b: Node) -> void:
@@ -41,5 +35,5 @@ func _physics_process(delta: float) -> void:
 	_blink.visible = fmod(fuse, 0.3 if fuse > 0.8 else 0.12) > 0.06
 	if fuse <= 0.0:
 		if is_instance_valid(thrower) and not thrower.remote:
-			Projectile.explode(global_position + Vector3.UP * 0.1, thrower, 55.0, 6.0, "GRENADE")
+			Projectile.explode(global_position + Vector3.UP * 0.1, thrower, 90.0, 6.5, "GRENADE")
 		queue_free()

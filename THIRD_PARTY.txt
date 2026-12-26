@@ -12,6 +12,8 @@ Weapons (all CC0 1.0, public domain)
   M4A1, pump shotgun, frag grenade: "Free CC0 Guns & Explosives Pack" by 3dmodelscc0 - https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack
   RPG-7: "Low Poly RPG7" on OpenGameArt - https://opengameart.org/content/low-poly-rpg7
 
+  Desert Eagle, combat knife, armour plate, medkit, steel wall and cartridges: made for this game (tools/bake_gear.gd)
+
 Katana, textures, skies and props
   Poly Haven - https://polyhaven.com (CC0 1.0)
 

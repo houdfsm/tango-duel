@@ -6,14 +6,14 @@ const TOP := 12000
 const KILL := 300
 const WIN := 3000
 const LOSS := [2000, 2500, 3000, 3400]      # losing several times in a row pays more, so nobody is out of the fight
-const BASE := [Weapons.PISTOL, Weapons.MELEE]
+const BASE := [Weapons.PISTOL, Weapons.KNIFE]
 const SHOP_TIME := 30.0
 const GEAR := [
-	{id = "armor", name = "FULL SHIELD", price = 500},
-	{id = "drink", name = "SHIELD POTION", price = 200},
-	{id = "medkit", name = "MEDKIT", price = 300},
-	{id = "barrier", name = "SHIELD WALL", price = 350},
-	{id = "grenade", name = "GRENADE", price = 250},
+	{id = "armor", name = "HEAVY SHIELD", price = 1000, amount = 100, pic = "gear_plate"},
+	{id = "light", name = "LIGHT SHIELD", price = 500, amount = 50, pic = "gear_plate"},
+	{id = "medkit", name = "MEDKIT", price = 300, pic = "gear_medkit"},
+	{id = "barrier", name = "WALL", price = 300, pic = "gear_wall"},
+	{id = "grenade", name = "GRENADE", price = 250, pic = "gear_frag"},
 ]
 
 signal paid(amount: int)
@@ -59,14 +59,14 @@ func give_back(i: int) -> bool:
 	return true
 
 func can_gear(a: Actor, g: Dictionary) -> bool:
-	return money >= g.price and (a.shield < 100.0 if g.id == "armor" else a.items[g.id] < Actor.MAX_ITEMS[g.id])
+	return money >= g.price and (a.shield < g.amount if g.has("amount") else a.items[g.id] < Actor.MAX_ITEMS[g.id])
 
 func buy_gear(a: Actor, g: Dictionary) -> bool:
 	if not can_gear(a, g):
 		return false
 	money -= int(g.price)
-	if g.id == "armor":
-		a.shield = 100.0
+	if g.has("amount"):
+		a.shield = g.amount
 	else:
 		a.items[g.id] += 1
 	return true
@@ -75,12 +75,12 @@ func buy_gear(a: Actor, g: Dictionary) -> bool:
 func auto_buy(a: Actor) -> void:
 	fresh.clear()
 	if guns.size() <= BASE.size() or money > 7000:
-		var pool := range(Weapons.LIST.size()).filter(func(i: int) -> bool: return i not in guns and Weapons.LIST[i].price <= money)
+		var pool := range(Weapons.LIST.size()).filter(func(i: int) -> bool: return i not in guns and i != Weapons.KATANA and Weapons.LIST[i].price <= money)
 		pool.sort_custom(func(x: int, y: int) -> bool: return Weapons.LIST[x].price > Weapons.LIST[y].price)
-		if not pool.is_empty():
+		if not pool.is_empty() and randf() < 0.9:
 			buy_gun(pool[randi() % mini(3, pool.size())])
 	for g: Dictionary in GEAR:
-		if money > 700:
+		if money > int(g.price) + (100 if g.has("amount") else 500):
 			buy_gear(a, g)
 
 ## The gun to hold when the fight starts.

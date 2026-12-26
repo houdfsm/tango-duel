@@ -13,10 +13,10 @@ var _music_db := -6.0
 var _step_i := 0
 var _shot_i := 0
 
-const GUNS := ["ak47", "m4a1", "mp5", "mac10", "shotgun", "m700", "m14", "m1911"]
+const GUNS := ["ak47", "m4a1", "mp5", "mac10", "shotgun", "m700", "m14", "m1911", "deagle"]
 const NAMES := ["rpg7_0", "explosion0", "explosion1", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
 	"slide0", "slide1", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
-	"drink", "shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath"]
+	"shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -38,6 +38,7 @@ func _ready() -> void:
 		p.unit_size = 9.0
 		p.max_distance = 90.0
 		p.attenuation_filter_cutoff_hz = 7000.0
+		p.panning_strength = 1.6       # left is clearly left
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_p3.append(p)
@@ -106,25 +107,30 @@ func ambience(n: String, db := -14.0) -> void:
 		_amb.volume_db = db
 		_amb.play()
 
-## Recorded footsteps that match the ground of each arena. Your own are quiet; other people's you can hear coming.
-func step(pos: Vector3, own: bool, crouched: bool, running: bool) -> void:
+## Recorded footsteps that match the ground of each arena. Your own are quiet. Other people's carry far and
+## come clearly from their side, so you can turn towards somebody you have not seen yet.
+func step(pos: Vector3, own: bool, speed: float) -> void:
 	if Game.cfg.steps <= 0.01:
 		return
 	_step_i = (_step_i + 1 + randi() % 4) % 6      # never the same one twice in a row
 	var n: String = ["stone", "sand", "stone", "snow", "stone"][Game.cfg.map] + str(_step_i)
-	var db := (-12.0 if crouched else (0.0 if running else -3.0)) + linear_to_db(Game.cfg.steps * 2.0)
+	var db := linear_to_db(Game.cfg.steps * 2.0) + clampf(speed - 6.0, -2.0, 2.0)
 	if own:
-		play(n, db - 14.0, randf_range(0.94, 1.04))
+		play(n, db - 15.0, randf_range(0.94, 1.04))
 	else:
-		play_at(n, pos, db - 5.0, randf_range(0.94, 1.04))
+		play_at(n, pos + Vector3.UP * 0.2, db + 1.0, randf_range(0.94, 1.04), 7.0)
+
+func blade(id: String, strong: bool, own: bool, pos: Vector3) -> void:
+	var pitch := (0.72 if strong else 1.05) * (1.25 if id == "knife" else 1.0)
+	if own: play("swing", -4.0 if strong else -7.0, pitch)
+	else: play_at("swing", pos, 3.0, pitch, 9.0)
 
 ## A weapon goes off. Your own is loud and wide; from far away only the rumble and the echo arrive.
 func shot(id: String, own: bool, pos := Vector3.ZERO) -> void:
 	_shot_i = (_shot_i + 1 + randi() % 2) % 3
 	if id not in GUNS:
-		var n := "swing" if id == "katana" else id + "_0"
-		if own: play(n, -5.0)
-		else: play_at(n, pos, 4.0, 1.0, 9.0 if id == "katana" else 16.0)
+		if own: play(id + "_0", -5.0)
+		else: play_at(id + "_0", pos, 4.0, 1.0, 16.0)
 	elif own:
 		play("%s_%d" % [id, _shot_i], -4.0)
 	else:

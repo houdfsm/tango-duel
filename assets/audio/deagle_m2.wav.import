@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bix5dfpcomru"
-path="res://.godot/imported/drink.wav-f42cfa6598bc326e5668c248cf0c9039.sample"
+uid="uid://bq2j0lgwpiuia"
+path="res://.godot/imported/deagle_m2.wav-2ad6d6c74d058bb67c20d5da650d1dda.sample"
 
 [deps]
 
-source_file="res://assets/audio/drink.wav"
-dest_files=["res://.godot/imported/drink.wav-f42cfa6598bc326e5668c248cf0c9039.sample"]
+source_file="res://assets/audio/deagle_m2.wav"
+dest_files=["res://.godot/imported/deagle_m2.wav-2ad6d6c74d058bb67c20d5da650d1dda.sample"]
 
 [params]
 

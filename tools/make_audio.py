@@ -60,9 +60,6 @@ save('hurt', mix(0.3, (0, band(noise(0.25), 120, 1200) * env(0.25, 0.04)), (0, s
 save('shield_hit', mix(0.35, (0, sweep(0.3, 900, 1500, 0.05) * env(0.3, 0.06) * 0.6), (0, band(noise(0.3), 2000, 9000) * env(0.3, 0.03) * 0.5)), 0.5)
 gl = mix(1.0, *[(rng.uniform(0, 0.12), np.sin(2 * np.pi * rng.uniform(1800, 6500) * t(0.7)) * env(0.7, rng.uniform(0.04, 0.2)) * rng.uniform(0.2, 0.6)) for _ in range(26)])
 save('shield_break', gl + mix(1.0, (0, band(noise(0.3), 1500, 10000) * env(0.3, 0.05))), 0.75)
-def gulp(f): 
-    x = t(0.2); return np.sin(2 * np.pi * np.cumsum(f * (1 + 0.9 * np.sin(np.pi * x / 0.2))) / SR) * np.sin(np.pi * x / 0.2) ** 2
-save('drink', mix(1.6, *[(0.1 + 0.42 * i, gulp(170 + 14 * i) + band(noise(0.2), 300, 1500) * 0.06) for i in range(4)]), 0.6)
 x = t(0.9); up = sum(np.sin(2 * np.pi * f * x) * np.clip((x - o) / 0.02, 0, 1) * np.exp(-np.clip(x - o, 0, 9) / 0.25) for f, o in ((523, 0), (784, .09), (1046, .18)))
 save('shield_up', up, 0.5)
 save('heal', sum(np.sin(2 * np.pi * f * x) * np.clip((x - o) / 0.02, 0, 1) * np.exp(-np.clip(x - o, 0, 9) / 0.25) for f, o in ((392, 0), (494, .09), (587, .18))), 0.5)

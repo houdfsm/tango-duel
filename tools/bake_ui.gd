@@ -6,16 +6,21 @@ const S := 2                  # samples per pixel in each direction
 
 func _ready() -> void:
 	for i in Weapons.LIST.size():
-		await _gun(i)
+		await _pic(Weapons.LIST[i].id, Weapons.build(i).node, Vector2i(384, 160), Vector3(1, 0, 0))
+	await _pic("gear_plate", Weapons.gear("gear_plate"), Vector2i(128, 128), Vector3(-0.35, 0.12, 1.0), true)
+	await _pic("gear_medkit", Weapons.gear("gear_medkit"), Vector2i(128, 128), Vector3(-0.35, 0.25, 1.0), true)
+	await _pic("gear_wall", Weapons.gear("gear_wall"), Vector2i(128, 128), Vector3(0.45, 0.25, 1.0), true)
+	await _pic("gear_frag", Weapons.gear("frag_body"), Vector2i(128, 128), Vector3(1.0, 0.1, 0.35), true)
 	if not Game.args.has("guns"):
 		for i in Arena.MAPS.size():
 			await _map(i)
 	print("BAKED")
 	Game.quit()
 
-func _gun(i: int) -> void:
+## `from`: the side the camera stands on. `icon`: bright and almost without colour, to read well on the screen.
+func _pic(name: String, g: Node3D, size: Vector2i, from: Vector3, icon := false) -> void:
 	var v := SubViewport.new()
-	v.size = Vector2i(768, 320)
+	v.size = size * 2
 	v.own_world_3d = true
 	v.transparent_bg = true
 	v.msaa_3d = Viewport.MSAA_8X
@@ -23,23 +28,37 @@ func _gun(i: int) -> void:
 	add_child(v)
 	Armory.stage(v)
 	for l in v.find_children("*", "DirectionalLight3D", true, false): l.light_energy *= 1.7
-	var g: Node3D = Weapons.build(i).node
-	var b := Armory.bounds(g)
-	g.position = -b.get_center()
-	v.add_child(g)
 	var c := Camera3D.new()
 	c.projection = Camera3D.PROJECTION_ORTHOGONAL
-	c.size = maxf(b.size.y, b.size.z * 320.0 / 768.0) * 1.05
-	c.position = Vector3(3, 0, 0)
-	c.rotation.y = PI / 2
+	c.basis = Basis.looking_at(-from.normalized(), Vector3.UP)
+	c.position = from.normalized() * 4.0
+	var hold := Node3D.new()
+	hold.add_child(g)
+	var b := Armory.bounds(hold)
+	g.position -= b.get_center()
+	v.add_child(hold)
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for i in 8:
+		var q := c.basis.inverse() * (b.get_endpoint(i) - b.get_center())
+		lo = lo.min(Vector2(q.x, q.y))
+		hi = hi.max(Vector2(q.x, q.y))
+	c.size = maxf(hi.y - lo.y, (hi.x - lo.x) * float(size.y) / size.x) * 1.05
 	v.add_child(c)
 	c.make_current()
 	for k in 12: await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var im := v.get_texture().get_image()
 	im.convert(Image.FORMAT_RGBA8)
-	im.resize(384, 160, Image.INTERPOLATE_LANCZOS)
-	im.save_png("res://assets/ui/%s.png" % Weapons.LIST[i].id)
+	im.resize(size.x, size.y, Image.INTERPOLATE_LANCZOS)
+	if icon:
+		im.adjust_bcs(1.0, 1.0, 0.25)
+		for y in size.y:
+			for x in size.x:
+				var q := im.get_pixel(x, y)
+				var l := clampf(0.30 + pow(q.get_luminance(), 0.62) * 1.05, 0.0, 1.0)
+				im.set_pixel(x, y, Color(l, l, l, q.a))
+	im.save_png("res://assets/ui/%s.png" % name)
 	v.queue_free()
 
 ## A floor plan, felt out with boxes: walls light, low cover grey, roofed rooms darker than the open ground.

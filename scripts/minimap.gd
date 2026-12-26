@@ -1,6 +1,7 @@
 class_name MiniMap extends Control
 ## The map in the corner, turning with you, and the big one on M.
-## Enemies only show while you can see them or just after they fired.
+## Enemies show while you can see them, just after they fired, and while their boots make noise.
+## Whoever walks silently stays off it.
 
 const PX := 168.0
 const VIEW := 46.0            # metres across the small map
@@ -24,7 +25,7 @@ func toggle() -> void:
 func _fit() -> void:
 	var s := get_viewport_rect().size
 	size = Vector2.ONE * (s.y * 0.8 if big else PX)
-	position = (s - size) * 0.5 if big else Vector2(24, 46)
+	position = (s - size) * 0.5 if big else Vector2(26, 46)
 
 func _process(_d: float) -> void:
 	if big: _fit()
@@ -53,7 +54,11 @@ func _draw() -> void:
 	for f: Actor in p.foes:
 		if f.dead or p.dead:
 			continue
-		var a := 1.0 if p.in_sight.get(f, false) else clampf(2.2 - (now - f.last_shot), 0.0, 1.0)
+		var loud := f.noise()
+		if loud > 0.0:       # steps: a ring that runs outwards
+			var u := fposmod(now * 1.6, 1.0)
+			draw_arc(to.call(f.global_position), (5.0 + u * 9.0) * dot, 0, TAU, 24, Color(Hud.RED, (1.0 - u) * 0.7 * loud), 1.4, true)
+		var a := 1.0 if p.in_sight.get(f, false) else maxf(clampf(2.2 - (now - f.last_shot), 0.0, 1.0), f.noise())
 		if a > 0.0:
 			_mark(to.call(f.global_position), f.yaw, turn, Color(Hud.RED, a), 4.5 * dot)
 	for f: Actor in p.mates:
@@ -69,11 +74,15 @@ func _draw() -> void:
 	else:
 		draw_string(_fb, Vector2(14, 26), Arena.MAPS[Game.cfg.map].name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.ACC)
 		var x := 14.0
-		for e: Array in [["drink", "POTION"], ["medkit", "MEDKIT"], ["health", "HEALTH"], ["ammo", "AMMO"], ["barrier", "WALL"], ["grenade", "GRENADE"]]:
+		for e: Array in [["medkit", "MEDKIT"], ["health", "HEALTH"], ["ammo", "AMMO"], ["barrier", "WALL"], ["grenade", "GRENADE"]]:
 			draw_rect(Rect2(x, size.y - 20, 8, 8), Pickup.COLORS[e[0]])
 			draw_string(_fb, Vector2(x + 12, size.y - 11), e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
 			x += 26 + _fb.get_string_size(e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	draw_rect(Rect2(Vector2.ONE * 0.5, size - Vector2.ONE), Color(1, 1, 1, 0.28), false, 1.0)
+	draw_rect(Rect2(Vector2.ONE * 0.5, size - Vector2.ONE), Color(1, 1, 1, 0.16), false, 1.0)
+	for q: Vector2 in [Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]:
+		var d := Vector2(1.0 if q.x == 0.0 else -1.0, 1.0 if q.y == 0.0 else -1.0)
+		draw_line(q + d, q + d + Vector2(d.x * 12.0, 0), Color(1, 1, 1, 0.8), 2.0)
+		draw_line(q + d, q + d + Vector2(0, d.y * 12.0), Color(1, 1, 1, 0.8), 2.0)
 
 ## An arrow head: where somebody is and which way they look.
 func _mark(at: Vector2, yaw: float, turn: float, c: Color, r: float) -> void:

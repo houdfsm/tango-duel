@@ -608,7 +608,6 @@ func on_event(ev: String, a: Array) -> void:
 			Sfx.play("win", -8.0)
 			if not player.dead:
 				player.hp = minf(player.max_hp, player.hp + 50.0)
-				player.shield = minf(100.0, player.shield + 50.0)
 				for k: String in Actor.MAX_ITEMS:
 					player.items[k] = mini(Actor.MAX_ITEMS[k], player.items[k] + 1)
 				for i in player.ammo.size():
@@ -751,7 +750,7 @@ func _on_spawn(id: int, p: Array, kind: String) -> void:
 	_put(a, p)
 	a.frozen = false
 	if kind != "":
-		a.items = {drink = 0, medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
+		a.items = {medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
 		a.dmg_mult = Game.diff().dmg * KINDS[kind].dmg
 		a.speed_k = Game.diff().speed * KINDS[kind].speed
 		Fx.burst("blue", a.global_position + Vector3.UP)
@@ -924,14 +923,18 @@ func _on_action(ev: String, a: Array) -> void:
 	var f: Actor = act[a[0]]
 	match ev:
 		"shot", "swing":
-			var w: Dictionary = Weapons.LIST[clampi(a[1], 0, 9)]
+			var w: Dictionary = Weapons.LIST[clampi(a[1], 0, Weapons.LIST.size() - 1)]
+			if ev == "swing":
+				f.heavy = bool(a[2])
+				Sfx.blade(w.id, f.heavy, false, f.eye())
+				f.fired.emit(w)
+				return
 			f.last_shot = Time.get_ticks_msec() / 1000.0
-			var mz: Vector3 = f.body.muzzle() if ev == "shot" and f.body.visible else f.eye()
+			var mz: Vector3 = f.body.muzzle() if f.body.visible else f.eye()
 			Sfx.shot(w.id, false, mz)
 			f.fired.emit(w)
-			if ev == "swing":
-				return
 			Fx.burst("muzzle", mz, f.aim())
+			Fx.flare(mz, f.aim(), clampf(0.16 + w.kick * 0.05, 0.16, 0.42))
 			Fx.flash(mz, Color(1, 0.72, 0.4), 2.6, 7.0)
 			var i := 0
 			for end: Vector3 in (a[3] as PackedVector3Array).slice(0, 12):
@@ -945,7 +948,7 @@ func _on_action(ev: String, a: Array) -> void:
 					Fx.impact(h.position, h.normal, i < 6)
 				i += 1
 		"rocket":
-			var w: Dictionary = Weapons.LIST[clampi(a[1], 0, 9)]
+			var w: Dictionary = Weapons.LIST[clampi(a[1], 0, Weapons.LIST.size() - 1)]
 			if not w.has("speed"):
 				return
 			f.last_shot = Time.get_ticks_msec() / 1000.0
@@ -1004,7 +1007,7 @@ func _send_state() -> void:
 		s.put_half(a.pitch)
 		for k in 3: s.put_half(clampf(a.velocity[k], -90.0, 90.0))
 		var f := 0
-		for b: bool in [a.is_on_floor(), a.want_sprint, a.ads, a.reload_t > 0.0, a.use_t > 0.0 and a.use_kind == "drink", a.use_t > 0.0 and a.use_kind == "medkit", a.slide_t > 0.12, a.alert or a == player and Input.is_action_pressed("fire")]:
+		for b: bool in [a.is_on_floor(), a.want_walk, a.ads, a.reload_t > 0.0, false, a.use_t > 0.0 and a.use_kind == "medkit", a.slide_t > 0.12, a.alert or a == player and Input.is_action_pressed("fire")]:
 			f = f << 1 | int(b)
 		s.put_u8(f)
 		s.put_u8(roundi(a.crouch_f * 15.0) << 4 | (a.dancing + 1))
@@ -1076,24 +1079,25 @@ func _move_remote(a: Actor) -> void:
 	a.crouch_f = lerpf(x.crouch, y.crouch, k)
 	var q := y if k > 0.5 else x
 	a.net_floor = q.f & 128 != 0
-	a.want_sprint = q.f & 64 != 0
+	a.want_walk = q.f & 64 != 0
 	a.ads = q.f & 32 != 0
 	a.alert = q.f & 1 != 0
 	var sl: bool = q.f & 2 != 0
 	if sl and a.slide_f == 0.0:
 		Sfx.play_at("slide%d" % (randi() % 2), p, -5.0)
 	a.slide_f = move_toward(a.slide_f, 1.0 if sl else 0.0, 0.1)
+	if sl: a.last_noise = Time.get_ticks_msec() / 1000.0
 	if sl and _tick % 5 == 0:
 		Fx.burst("dust", p + Vector3.UP * 0.08)
 	a.hp = q.hp
 	a.shield = q.sh
-	var cur := clampi(q.cur >> 4, 0, 9)
+	var cur := clampi(q.cur >> 4, 0, Weapons.LIST.size() - 1)
 	var o := int(q.cur) & 15
 	if a.cur != cur or a.sight_i(cur) != o:
 		a.optics[Weapons.LIST[cur].id] = o
 		a.cur = cur
 		a.reload_t = 0.0
-		a.equip_t = 0.38
+		a.equip_t = Actor.EQUIP
 		a.switched.emit(cur)
 	if q.f & 16:
 		if a.reload_t <= 0.0:
@@ -1101,12 +1105,12 @@ func _move_remote(a: Actor) -> void:
 			Sfx.play_at("mag_out", a.eye(), -6.0)
 	else:
 		a.reload_t = 0.0
-	var kind := "drink" if q.f & 8 else ("medkit" if q.f & 4 else "")
+	var kind := "medkit" if q.f & 4 else ""
 	if kind != "":
 		if a.use_kind != kind:
 			a.use_kind = kind
 			a.use_t = Actor.USE_TIME[kind]
-			Sfx.play_at("drink" if kind == "drink" else "mag_out", a.eye(), -4.0)
+			Sfx.play_at("deploy", a.eye(), -12.0, 1.5)
 	else:
 		a.use_kind = ""
 		a.use_t = 0.0
@@ -1203,7 +1207,7 @@ func _roster_changed() -> void:
 
 func _open_pause() -> void:
 	player.control = false
-	for k in ["want_sprint", "want_crouch", "want_jump", "ads"]: player.set(k, false)
+	for k in ["want_walk", "want_crouch", "want_jump", "ads"]: player.set(k, false)
 	player.wish = Vector3.ZERO
 	var more: Array = [["LEAVE GAME", func() -> void: Net.leave("YOU LEFT THE GAME.")]]
 	if Net.host:
@@ -1225,7 +1229,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		player.control = false
 		player.wish = Vector3.ZERO
-		for k in ["want_sprint", "want_crouch", "want_jump", "ads"]: player.set(k, false)
+		for k in ["want_walk", "want_crouch", "want_jump", "ads"]: player.set(k, false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_take_controls()
 

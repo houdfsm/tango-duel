@@ -68,7 +68,7 @@ func _ready() -> void:
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(h)
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 3
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	h.add_child(g)
@@ -97,7 +97,7 @@ func _card(i: int) -> Button:
 	var b := UI.button("", func() -> void:
 		if _sel == i and purse: _buy(i)
 		else: _pick(i))
-	b.custom_minimum_size = Vector2(212, 96)
+	b.custom_minimum_size = Vector2(172, 110)
 	var pic := TextureRect.new()
 	pic.texture = picture(i)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -106,23 +106,22 @@ func _card(i: int) -> Button:
 	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pic.offset_left = 12
 	pic.offset_right = -12
-	pic.offset_top = 6
-	pic.offset_bottom = -30
+	pic.offset_top = 16
+	pic.offset_bottom = -26
 	b.add_child(pic)
 	var n := UI.label(w.name, 17, Color.WHITE)
-	n.position = Vector2(10, 70)
+	n.position = Vector2(10, 84)
 	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(n)
-	var k := UI.label(str((i + 1) % 10), 15, Color(1, 1, 1, 0.45))
+	var k := UI.label(str((i + 1) % 10) if i < 10 else "", 15, Color(1, 1, 1, 0.45))
 	k.position = Vector2(10, 4)
 	b.add_child(k)
 	var c := UI.label("", 17, Hud.GRN)
 	c.name = "price"
-	c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	c.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	c.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	c.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	c.offset_right = -10
-	c.offset_bottom = -2
+	c.offset_top = 3
 	b.add_child(c)
 	_cards.append(b)
 	return b
@@ -160,7 +159,7 @@ func _detail(h: HBoxContainer) -> void:
 	_name = UI.label("", 36)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_name)
-	_kill = UI.label("", 19, UI.ACC)
+	_kill = UI.label("", 18, UI.ACC)
 	top.add_child(_kill)
 	_info = UI.label("", 18, Color(0.8, 0.84, 0.9), false)
 	v.add_child(_info)
@@ -177,7 +176,7 @@ func _detail(h: HBoxContainer) -> void:
 		var p := ProgressBar.new()
 		p.show_percentage = false
 		p.max_value = 1.0
-		p.custom_minimum_size = Vector2(190, 9)
+		p.custom_minimum_size = Vector2(140, 9)
 		p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		p.add_theme_stylebox_override("background", UI.sb(Color(1, 1, 1, 0.1), Color.TRANSPARENT, 0, 2, 0))
 		p.add_theme_stylebox_override("fill", UI.sb(UI.ACC, Color.TRANSPARENT, 0, 2, 0))
@@ -246,13 +245,26 @@ func _foot(v: VBoxContainer) -> void:
 	if purse:
 		for g: Dictionary in Purse.GEAR:
 			var b := UI.button("", func() -> void:
-				if purse.buy_gear(who, g): Sfx.play("pickup", -4.0)
+				if purse.buy_gear(who, g): Sfx.play("shield_up" if g.has("amount") else "pickup", -4.0)
 				else: Sfx.play("empty", -4.0)
-				_paint(), false, 17)
-			b.custom_minimum_size = Vector2(168, 52)
-			for st in ["normal", "hover", "pressed"]:
-				b.get_theme_stylebox(st).content_margin_left = 4
-				b.get_theme_stylebox(st).content_margin_right = 4
+				_paint())
+			b.custom_minimum_size = Vector2(188, 70)
+			var pic := TextureRect.new()
+			pic.texture = load("res://assets/ui/%s.png" % g.pic)
+			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			pic.position = Vector2(8, 8)
+			pic.size = Vector2(56, 54)
+			if g.id == "light": pic.modulate = Color(1, 1, 1, 0.6)
+			b.add_child(pic)
+			var y := 5.0
+			for q: Array in [["title", 17, Color.WHITE], ["have", 14, Color(1, 1, 1, 0.6)], ["price", 16, Hud.GRN]]:
+				var l := UI.label(g.name if q[0] == "title" else "", q[1], q[2])
+				l.name = q[0]
+				l.position = Vector2(74, y)
+				b.add_child(l)
+				y += 19.0
+			for c: Control in b.get_children(): c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_gear.append(b)
 			h.add_child(b)
 	else:
@@ -260,7 +272,7 @@ func _foot(v: VBoxContainer) -> void:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(l)
 	_ready_b = UI.button("READY" if purse else "BACK", close, true, 28)
-	_ready_b.custom_minimum_size = Vector2(170, 52)
+	_ready_b.custom_minimum_size = Vector2(140, 52)
 	_ready_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if purse else Control.SIZE_SHRINK_END
 	h.add_child(_ready_b)
 
@@ -273,16 +285,21 @@ func _pick(i: int) -> void:
 	_name.text = w.name
 	_info.text = w.info
 	var per: float = w.dmg * w.pel
-	_kill.text = "%d HITS WIN A FIGHT" % ceili(175.0 / per) if w.kind != "gun" or w.pel == 1 else "%d FULL SHOTS WIN A FIGHT" % ceili(175.0 / per)
+	if w.has("fatal"): _kill.text = "ONE SHOT TO THE HEAD KILLS"
+	elif w.id == "katana": _kill.text = "THE HEAVY STRIKE KILLS"
+	elif w.id == "knife": _kill.text = "A STAB IN THE BACK KILLS"
+	elif w.id == "shotgun": _kill.text = "ONE SHOT KILLS UP CLOSE"
+	elif w.kind == "rocket": _kill.text = "ONE ROCKET KILLS"
+	else: _kill.text = "HEAD %d   /   BODY %d" % [roundi(w.dmg * w.head), roundi(w.dmg)]
 	var set_bar := func(k: String, f: float, t: String) -> void:
 		(_bars[k][0] as ProgressBar).value = clampf(f, 0.04, 1.0)
 		(_bars[k][1] as Label).text = t
-	set_bar.call("DAMAGE", per / 60.0, str(roundi(per)))
-	set_bar.call("FIRE RATE", w.rpm / 1080.0, str(int(w.rpm)))
+	set_bar.call("DAMAGE", per / 120.0, str(roundi(per)))
+	set_bar.call("FIRE RATE", w.rpm / 850.0, str(int(w.rpm)))
 	set_bar.call("RANGE", minf(1.0, w.r1 / 100.0), "%dm" % int(w.r1))
 	set_bar.call("CONTROL", 1.0 - w.kick / 5.0, "")
-	set_bar.call("MAGAZINE", w.mag / 32.0, str(w.mag))
-	set_bar.call("SPEED", (w.move - 0.75) / 0.45, "")
+	set_bar.call("MAGAZINE", w.mag / 32.0, str(w.mag) if w.mag > 0 else "-")
+	set_bar.call("SPEED", (w.move - 0.72) / 0.5, "%.1f" % (Actor.RUN * w.move))
 	for c in _sights.get_children():
 		c.queue_free()
 	var f: Array = Weapons.FITS[w.id]
@@ -349,9 +366,12 @@ func _paint() -> void:
 			_act.text = "BUY  %s" % Purse.money_text(w.price)
 		for i in _gear.size():
 			var g: Dictionary = Purse.GEAR[i]
-			var have := "%d/100" % roundi(who.shield) if g.id == "armor" else "%d/%d" % [who.items[g.id], Actor.MAX_ITEMS[g.id]]
-			_gear[i].text = "%s  %s\n%s" % [g.name, have, Purse.money_text(g.price)]
+			var full: bool = who.shield >= g.amount if g.has("amount") else who.items[g.id] >= Actor.MAX_ITEMS[g.id]
+			(_gear[i].get_node("have") as Label).text = "SHIELD %d" % roundi(who.shield) if g.has("amount") else "%d OF %d" % [who.items[g.id], Actor.MAX_ITEMS[g.id]]
+			(_gear[i].get_node("price") as Label).text = "FULL" if full else Purse.money_text(g.price)
+			_gear[i].get_node("price").add_theme_color_override("font_color", Hud.BLUE if full else (Hud.RED if g.price > purse.money else Hud.GRN))
 			_gear[i].disabled = not purse.can_gear(who, g)
+			_gear[i].modulate.a = 0.6 if _gear[i].disabled and not full else 1.0
 	else:
 		_act.disabled = Game.cfg.fav == w.id
 		_act.text = "THIS IS YOUR FAVOURITE" if _act.disabled else "MAKE IT MY FAVOURITE"

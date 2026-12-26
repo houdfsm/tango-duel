@@ -95,3 +95,38 @@ static func skin(path: String, rough := 1.0, tint := Color.WHITE) -> Material:
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		_cache[key] = m
 	return _cache[key]
+
+## Weapons fill half the screen, so they get a finer surface than their maps alone: grain, scratches, worn spots.
+const GUN_LOOK := {m4a1 = [2.7, 0.55, 9.0], mp5 = [2.0, 0.7, 9.0], mac10 = [1.9, 0.8, 7.0], shotgun = [2.1, 0.6, 9.0], rpg7 = [2.1, 0.9, 5.0], m14 = [1.3, 0.9, 9.0], m700 = [1.15, 0.9, 9.0], ak47 = [1.3, 0.9, 9.0], m1911 = [1.35, 0.9, 6.0]}
+static func streak() -> Material:
+	if not _cache.has("streak"):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.vertex_color_use_as_albedo = true
+		m.disable_receive_shadows = true
+		m.albedo_color = Color(0.82, 0.9, 1.0)
+		_cache["streak"] = m
+	return _cache["streak"]
+
+static func gun(id: String) -> Material:
+	var key := "w" + id
+	if not _cache.has(key):
+		var p := "res://assets/guns/" + id
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/gun.gdshader")
+		m.set_shader_parameter("skin", load(p + ("_c.jpg" if ResourceLoader.exists(p + "_c.jpg") else "_c.png")))
+		var full := ResourceLoader.exists(p + "_orm.jpg")
+		m.set_shader_parameter("mapped", full)
+		if full:
+			m.set_shader_parameter("orm", load(p + "_orm.jpg"))
+			m.set_shader_parameter("nrm", load(p + "_n.jpg"))
+		m.set_shader_parameter("det", load("res://assets/guns/optic_d.png"))
+		m.set_shader_parameter("dnrm", load("res://assets/guns/optic_n.png"))
+		var l: Array = GUN_LOOK.get(id, [1.0, 1.0, 4.0])
+		m.set_shader_parameter("gain", l[0])
+		m.set_shader_parameter("metal_k", l[1])
+		m.set_shader_parameter("fine", l[2])
+		_cache[key] = m
+	return _cache[key]

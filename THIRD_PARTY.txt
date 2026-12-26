@@ -38,6 +38,11 @@ Gunshots and explosions (CC0 1.0)
   "The Free Firearm Sound Library" by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney - https://opengameart.org/content/the-free-firearm-sound-library
   Changes: cut into single shots, layered, equalised and evened out in volume (tools/make_guns.py).
 
+Voices in the mewing beat (both CC0 1.0)
+  "bye bye.wav", sung by owstu - https://freesound.org/people/owstu/sounds/534715/
+  "bye-bye", spoken by Alivvie - https://freesound.org/people/Alivvie/sounds/323361/
+  Changes: cut into syllables, tuned, stretched and mixed into a beat that was made for this game (tools/make_mew.py).
+
 Online play (godot_iroh.dll)
   Godot Iroh 0.2.0 by Tipragot - https://github.com/tipragot/godot-iroh
   Used under the MIT License (full text at the end of this file).

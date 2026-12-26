@@ -315,7 +315,7 @@ func _credits() -> void:
 	add.call("Weapons: Tango Arms, Stein Indie, 3dmodelscc0, OpenGameArt (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Footsteps: Fantozzi, Corsica_S (CC0)   /   Online: Godot Iroh (MIT)", 20, Color(0.85, 0.88, 0.93), false)
-	add.call("Gun sounds: The Free Firearm Sound Library (CC0)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Guns: The Free Firearm Sound Library   /   Voices: owstu, Alivvie (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Typeface: Rajdhani, Indian Type Foundry (OFL)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Thanks for playing.", 20, UI.ACC)
 	_close(v)

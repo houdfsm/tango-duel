@@ -32,6 +32,11 @@ func _init() -> void:
 	game.args["auto_none"] = "1"
 	change_scene_to_file("res://scenes/menu.tscn")
 	await wait(1.0)
+	ok("menu: WEAPONS", press("WEAPONS") and root.find_children("*", "Control", true, false).any(func(c: Control) -> bool: return c.get("purse") == null and c.has_method("_favourite")))
+	await wait(0.3)
+	ok("weapons: favourite", press("MAKE IT") or press("THIS IS"))
+	ok("weapons: back", press("BACK"))
+	await wait(0.2)
 	for t in ["CONTROLS", "BACK", "SETTINGS", "BACK", "CREDITS", "BACK"]:
 		ok("menu: " + t, press(t))
 		await wait(0.1)
@@ -48,6 +53,15 @@ func _init() -> void:
 	press("BACK")
 	ok("difficulty", press("HARD") and game.cfg.diff == 2)
 	ok("fight", press("FIGHT"))
+	ok("shop opens", await until(func() -> bool: return current_scene != null and current_scene.get("shop") != null))
+	current_scene._open_pause()
+	await wait(0.2)
+	var left: float = current_scene.shop.left
+	await wait(0.3)
+	ok("pause stops the shop clock", is_equal_approx(left, current_scene.shop.left))
+	ok("back to the shop", press("RESUME") and current_scene.shop != null)
+	await wait(0.2)
+	ok("ready", press("READY"))
 	ok("match goes live", await until(func() -> bool: return current_scene != null and current_scene.get("live") == true))
 	var m: Node = current_scene
 	m._open_pause()

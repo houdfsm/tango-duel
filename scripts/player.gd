@@ -28,6 +28,7 @@ var steady := 0.0
 var lens := Vector2.ZERO      # how far your eye is off the middle of the scope
 var _drift := Vector2.ZERO
 var control := true
+var shopping := false         # the weapon screen is open
 var on_target := false        # the crosshair is on an enemy
 var in_sight := {}            # visible enemies, for the health bars
 var orbit := Vector2(0.0, -0.12)
@@ -43,6 +44,7 @@ var _speed := 0.0
 func _ready() -> void:
 	is_player = true
 	optics = Game.cfg.optics.duplicate()
+	cur = maxi(0, Weapons.index_of(Game.cfg.fav))
 	display = "YOU"
 	rig = Node3D.new()
 	rig.top_level = true
@@ -201,7 +203,7 @@ func _scan() -> void:
 		in_sight[f] = not f.dead and not ray(eye(), f.eye(), L_WORLD)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if not control or dead:
+	if not control or dead or shopping:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var s: float = 0.0022 * Game.cfg.sens * (cam.fov / Game.vfov())
@@ -239,7 +241,10 @@ func _physics_process(delta: float) -> void:
 	_scan()
 	if not dead:
 		_assist(delta)
-	if control and not dead:
+	if shopping:
+		wish = Vector3.ZERO
+		for k in ["want_sprint", "want_crouch", "want_jump", "ads"]: set(k, false)
+	elif control and not dead:
 		if Input.is_action_just_pressed("dance"):
 			if dancing >= 0: stop_dance()
 			else: dance(last_dance)

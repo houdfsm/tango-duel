@@ -25,6 +25,7 @@ var _ri := -1
 var _age := 0.0               # how long this round has been running
 var _clock_t := 0.0
 var _wait_msg := 0.0
+var _shopped := {}            # seats that are done buying
 
 func _ready() -> void:
 	_world()
@@ -52,6 +53,9 @@ func _ready() -> void:
 	player.mates.assign(act.values().filter(func(a: Actor) -> bool: return a != player))
 	player.foe = player.foes[0]
 	bot = player.foes[0]
+	_open_purse(player)
+	if Net.host and mode == Modes.DUEL:
+		for b in bots: _open_purse(b)
 	for a: Actor in act.values():
 		if not a.remote:
 			a.died.connect(_on_died)
@@ -329,6 +333,7 @@ func _play() -> void:
 			if versus:
 				star = _ready_people().pick_random().aid
 		Net.cast("round", [round_i, ri, star, _start_places()])
+		await _buy_time()
 		for n in [3, 2, 1]:
 			if ri >= 0:
 				Net.cast("count", ["", "", n])
@@ -341,6 +346,23 @@ func _play() -> void:
 			await get_tree().physics_frame
 		await _wait(3.8)
 	Net.cast("finish", [_leader()])
+
+## Everybody buys at the same time. It goes on as soon as all are ready.
+func _buy_time() -> void:
+	if not shops():
+		return
+	_shopped.clear()
+	Net.cast("shop", [Purse.SHOP_TIME])
+	var until := Time.get_ticks_msec() + int(Purse.SHOP_TIME * 1000.0) + 500
+	while Time.get_ticks_msec() < until and _ready_people().any(func(a: Actor) -> bool: return not a.dead and not _shopped.has(a.aid)):
+		await get_tree().physics_frame
+	Net.cast("shut", [])
+
+func _say_ready() -> void:
+	if Net.host: Net.cast("ready", [Net.me])
+	else:
+		Net.tell("ready", [Net.me])
+		on_event("ready", [Net.me])
 
 func _leader() -> int:
 	var best := -1
@@ -439,6 +461,7 @@ func _play_survival() -> void:
 		if wave >= 7: to_spawn.append("giant")
 		if wave >= 5 and n > 2: to_spawn.append("giant")
 		Net.cast("wave", [wave, to_spawn.size()])
+		await _buy_time()
 		for c in [3, 2, 1]:
 			Net.cast("count", [str(c), "WAVE %d   /   %d ENEMIES" % [wave, to_spawn.size()], c])
 			await _wait(0.85)
@@ -532,6 +555,23 @@ func on_event(ev: String, a: Array) -> void:
 					for f: Actor in act.values():
 						f.frozen = false
 		"round": _on_round(a[0], a[1], a[2], a[3])
+		"shop":
+			_shopped.clear()
+			_bots_buy()
+			_open_shop(clampf(a[0], 0.0, 60.0))
+			if shop:
+				shop.done.connect(_say_ready)
+				shop.note = "0 / %d READY" % people().size()
+			else:
+				_say_ready()
+				hud.announce("BUYING TIME", "THE OTHERS ARE CHOOSING THEIR WEAPONS", Hud.W, a[0])
+		"shut":
+			if shop: shop.close()
+		"ready":
+			_shopped[a[0]] = true
+			var n := "%d / %d READY" % [_shopped.size(), people().filter(func(f: Actor) -> bool: return not f.dead).size()]
+			if shop: shop.note = n
+			else: hud.announce("BUYING TIME", n, Hud.W, Purse.SHOP_TIME)
 		"count":
 			if rule.has("name"):
 				hud.announce(_rule_text()[0], _rule_text()[1], Color("c77dff"), 1.2)
@@ -563,6 +603,7 @@ func on_event(ev: String, a: Array) -> void:
 			points += 100
 			_share_points()
 		"cleared":
+			_pay(player, Purse.WIN / 3 + a[0] * 150)
 			hud.announce("WAVE %d CLEARED" % a[0], "+%d POINTS   /   TIME FOR A DANCE?  PRESS %s" % [a[0] * 250, Game.key_label("dance")], Hud.GRN, 3.4)
 			Sfx.play("win", -8.0)
 			if not player.dead:
@@ -609,6 +650,8 @@ func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 	for c in Fx.root.get_children():
 		if c is Projectile or c is Grenade:
 			c.queue_free()
+	for f: Actor in purses:
+		if f.dead: purses[f].drop_guns()
 	_net_rule()
 	for id: int in places:
 		if act.has(id):
@@ -619,10 +662,8 @@ func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 		a.frozen = true
 		if a.brain: a.brain.new_round()
 	if brain2: brain2.new_round()
-	if rule.has("only") and not Game.args.has("auto"):
-		player.cur = player.allowed[0]
-		player._show(player.cur)
-		player.body.hold(player.cur)
+	if not player.can_use(player.cur) and not Game.args.has("auto"):
+		_hand(player, purses[player].best() if purses.has(player) and not rule.has("only") else player.allowed[0])
 	for p: Pickup in arena.pickups:
 		p.reset()
 	_update_score()
@@ -660,6 +701,7 @@ func _on_sync(a: Array) -> void:
 	points = a[8]
 	kills = a[9]
 	_net_rule()
+	if not player.can_use(player.cur): _hand(player, player.allowed[0])
 	for id: int in a[10]:
 		if not act.has(id):
 			continue
@@ -681,7 +723,7 @@ func _net_rule() -> void:
 		a.grav_k = rule.get("grav", 1.0)
 		a.jump_k = rule.get("jump", 1.0)
 		a.dance_heal = rule.get("heal", 0.0)
-		a.allowed = Modes.ids(rule.get("only", []))
+		a.allowed = Modes.ids(rule.get("only", [])) if a.remote else _loadout(a)
 		a.inf_ammo = rule.has("only") or mode == Modes.GUN_GAME
 		a.body.silly = rule.has("silly")
 		a.speed_k = rule.get("speed", 1.0) * (rule.get("bot_speed", 1.0) if is_star else 1.0)
@@ -760,6 +802,8 @@ func _on_over(side: int, how: String, sc: Dictionary) -> void:
 	_send_stats()
 	var mine := side == player.team
 	history.append(2 if side < 0 else (0 if mine else 1))
+	if mode == Modes.DUEL:
+		for f: Actor in purses: purses[f].round_over(f.team == side, side < 0)
 	if Game.args.has("auto"):
 		print("ROUND %d side=%d how=%s scores=%s" % [round_i, side, how, scores])
 	else:
@@ -823,6 +867,8 @@ func _fall(a: Array) -> void:
 		hud.kill("%s  X  %s" % [v.display, a[3]], col)
 	else:
 		killer.stats.kills += 1
+		if v.team != killer.team:
+			_pay(killer, KINDS[v.get_meta("kind", "grunt")].pts if mode == Modes.SURVIVAL else Purse.KILL)
 		hud.kill("%s   [%s]   %s%s" % [killer.display, a[3], v.display, "  (HEADSHOT)" if head else ""], col)
 	if v == player:
 		player.foe = killer if killer else player.foe
@@ -881,7 +927,7 @@ func _on_action(ev: String, a: Array) -> void:
 			var w: Dictionary = Weapons.LIST[clampi(a[1], 0, 9)]
 			f.last_shot = Time.get_ticks_msec() / 1000.0
 			var mz: Vector3 = f.body.muzzle() if ev == "shot" and f.body.visible else f.eye()
-			Sfx.play_at(w.snd, mz, 4.0, w.pit)
+			Sfx.shot(w.id, false, mz)
 			f.fired.emit(w)
 			if ev == "swing":
 				return
@@ -903,7 +949,7 @@ func _on_action(ev: String, a: Array) -> void:
 			if not w.has("speed"):
 				return
 			f.last_shot = Time.get_ticks_msec() / 1000.0
-			Sfx.play_at(w.snd, a[2], 4.0, w.pit)
+			Sfx.shot(w.id, false, a[2])
 			f.fired.emit(w)
 			var pr := Projectile.new()
 			pr.launch(f, w, a[2], (a[3] as Vector3).normalized())
@@ -1170,7 +1216,7 @@ func _resume() -> void:
 
 func _take_controls() -> void:
 	player.control = true
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if shop else Input.MOUSE_MODE_CAPTURED
 
 ## Looking at another window (to send the code, say) stops you, and coming back gives you the controls again.
 func _notification(what: int) -> void:
@@ -1186,6 +1232,7 @@ func _notification(what: int) -> void:
 func _end_screen(side: int) -> void:
 	over = true
 	live = false
+	if shop: shop.close()
 	if _pause:
 		_pause.queue_free()
 		_pause = null

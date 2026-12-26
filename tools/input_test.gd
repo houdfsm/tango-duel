@@ -1,6 +1,7 @@
 extends SceneTree
 ## Drives the real player through the real input actions: godot --headless --path . -s tools/input_test.gd
 var fails := 0
+var rules: GDScript           # the shop's prices; loaded late, because it needs the running game
 
 func ok(name: String, cond: bool, info: Variant = "") -> void:
 	if not cond:
@@ -17,8 +18,46 @@ func tap(a: String, n := 3) -> void:
 	Input.action_release(a)
 	await ticks(2)
 
+func key(k: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		e.keycode = k
+		e.pressed = down
+		Input.parse_input_event(e)
+		await process_frame
+	await process_frame
+
+## Buying time before the first round.
+func _shop(m: Node) -> void:
+	var p: CharacterBody3D = m.player
+	var purse: RefCounted = m.purses[p]
+	while not m.shop: await process_frame
+	await ticks(3)
+	ok("shop opens with money", purse.money == rules.START and p.shopping and not m.hud.visible, purse.money)
+	ok("only the free weapons at first", p.allowed == [8, 9] and p.weapon().id == "m1911", p.allowed)
+	var at := p.global_position
+	await key(KEY_3)
+	ok("number key buys", 2 in purse.guns and purse.money == rules.START - 1500, purse.money)
+	await key(KEY_3)
+	ok("pressing it again gives it back", 2 not in purse.guns and purse.money == rules.START, purse.money)
+	await key(KEY_8)
+	ok("too expensive", 7 not in purse.guns and purse.money == rules.START, purse.money)
+	await key(KEY_4)
+	var potion: Dictionary = rules.GEAR[1]
+	ok("buys a potion", purse.buy_gear(p, potion) and p.items.drink == 3 and purse.money == rules.START - 1200, purse.money)
+	ok("three potions are the most", not purse.buy_gear(p, potion))
+	await tap("fwd", 10)
+	ok("nobody walks while buying", p.global_position.distance_to(at) < 0.2)
+	await key(KEY_B)
+	ok("B closes the shop", m.shop == null and not p.shopping and m.hud.visible)
+	ok("the new gun is in your hands", p.weapon().id == "mac10", p.weapon().id)
+	ok("the bot went shopping too", m.bot.allowed.size() == 3 and m.purses[m.bot].money < rules.START, m.bot.allowed)
+	p.items.drink = 2
+
 func _init() -> void:
 	await process_frame
+	rules = load("res://scripts/purse.gd")
 	var game: Node = root.get_node("Game")
 	game.args["shot"] = "."   # never writes the user's settings
 	game.args.erase("shot_go")
@@ -26,6 +65,7 @@ func _init() -> void:
 	var m: Node = load("res://scenes/match.tscn").instantiate()
 	game.args.erase("shot")
 	root.add_child(m)
+	await _shop(m)
 	while not m.live:
 		await physics_frame
 	var p: CharacterBody3D = m.player
@@ -49,6 +89,13 @@ func _init() -> void:
 	await tap("jump", 8)
 	ok("jump", p.global_position.y > y + 0.3, p.global_position.y - y)
 	await ticks(60)
+	p.select(0)
+	ok("a gun you did not buy stays out of reach", p.cur != 0)
+	await key(KEY_M)
+	ok("M opens the big map", m.hud.map.big and m.hud.map.size.x > 400.0)
+	await key(KEY_M)
+	for i in 10:
+		if i not in m.purses[p].guns: m.purses[p].guns.append(i)
 	for i in 10:
 		await tap("w%d" % (i + 1), 2)
 		await ticks(30)
@@ -121,9 +168,20 @@ func _init() -> void:
 	ok("damage and kill", b.dead, "from %s" % hp0)
 	await ticks(5)
 	ok("round scored", m.score[0] == 1 and m.history.size() == 1, m.score)
+	var purse: RefCounted = m.purses[p]
+	ok("kill and round are paid", purse.money == rules.START - 1200 + rules.KILL + rules.WIN, purse.money)
+	while not m.shop: await process_frame
+	ok("the winner keeps the guns", purse.guns.size() == 10)
+	ok("the loser gets money but not the guns", m.purses[b].lost == 1 and m.purses[b].guns.size() >= 2, m.purses[b].money)
+	await key(KEY_B)
 	while m.round_i < 2 or not m.live:
 		await physics_frame
 	ok("round 2 resets both", not b.dead and b.hp == 100.0 and p.shield == m.player.start_shield and p.items.drink == 2)
 	ok("rounds per match", game.ROUNDS == 12)
+	m.brain.set_physics_process(false)
+	var before: int = purse.money
+	p.take(999.0, b, "TEST", false, p.eye())
+	while not m.shop: await process_frame
+	ok("dying costs the guns, losing still pays", p.allowed == [8, 9] and purse.money == before + rules.LOSS[0], [p.allowed, purse.money - before])
 	print("INPUT TEST fails=", fails)
 	quit(fails)

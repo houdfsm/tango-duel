@@ -91,7 +91,7 @@ func lathe(mat: Material, profile: Array, xf := Transform3D.IDENTITY, seg := 16)
 				var r: Vector2 = q[0]
 				var th: float = q[1]
 				v.append([Vector3(cos(th) * r.x, sin(th) * r.x, r.y), Vector3(cos(th) * sl.x, sin(th) * sl.x, sl.y), Vector2(th / TAU * maxf(a.x, b.x) * 6.28, r.y + r.x)])
-			for k in [0, 2, 1, 0, 3, 2]:
+			for k in [0, 1, 2, 0, 2, 3]:
 				st.set_normal((xf.basis * (v[k][1] as Vector3)).normalized())
 				st.set_uv(v[k][2])
 				st.add_vertex(xf * (v[k][0] as Vector3))
@@ -112,7 +112,7 @@ func ball(mat: Material, r: Vector3, xf := Transform3D.IDENTITY, seg := 16, ring
 	for i in rings:
 		for j in seg:
 			var v := [g.call(i, j), g.call(i + 1, j), g.call(i + 1, j + 1), g.call(i, j + 1)]
-			for k in [0, 2, 1, 0, 3, 2]:
+			for k in [0, 1, 2, 0, 2, 3]:
 				st.set_normal((xf.basis * (v[k][1] as Vector3)).normalized())
 				st.set_uv(v[k][2])
 				st.add_vertex(xf * (v[k][0] as Vector3))

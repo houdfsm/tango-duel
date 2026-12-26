@@ -7,7 +7,7 @@ signal changed                  # somebody came, left, or the host changed the s
 
 const MAX := 8
 ## What a guest may report. Everything else only the host decides.
-const FROM_GUEST := ["shot", "swing", "rocket", "nade", "boom", "wall", "absorb", "hurt", "died", "grab", "stats", "style", "loaded"]
+const FROM_GUEST := ["shot", "swing", "rocket", "nade", "boom", "wall", "absorb", "hurt", "died", "grab", "stats", "style", "loaded", "ready"]
 const COLORS := [Color("46c3ff"), Color("ffa63d"), Color("6be58f"), Color("e07dff"), Color("ffe14d"), Color("ff7f9c"), Color("5ff0e0"), Color("c9c9d6")]
 ## Everyone alone, two teams, or all together against the bots.
 enum { ALONE, TEAMS, COOP }

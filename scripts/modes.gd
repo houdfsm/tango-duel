@@ -4,9 +4,9 @@ class_name Modes extends RefCounted
 enum { DUEL, GUN_GAME, SURVIVAL, PARTY }
 
 const LIST := [
-	{name = "DUEL", desc = "12 rounds, one bot, every weapon. The classic.", col = Color("ff8a3c")},
+	{name = "DUEL", desc = "12 rounds against one bot. Win money, buy better weapons.", col = Color("ff8a3c")},
 	{name = "GUN GAME", desc = "Every kill gives you the next weapon. First to win with the katana.", col = Color("46c3ff")},
-	{name = "SURVIVAL", desc = "Waves of soldiers, giants and tiny samurai. How long can you last?", col = Color("ff5a4f")},
+	{name = "SURVIVAL", desc = "Waves of soldiers, giants and tiny samurai. Spend what you earn between waves.", col = Color("ff5a4f")},
 	{name = "PARTY", desc = "8 rounds, 8 ridiculous rules: big heads, moon jumps, rocket rumble...", col = Color("c77dff")},
 ]
 

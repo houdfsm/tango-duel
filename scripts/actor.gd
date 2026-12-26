@@ -406,9 +406,9 @@ func try_fire(edge: bool) -> bool:
 	last_shot = Time.get_ticks_msec() / 1000.0
 	stats.shots += 1
 	if is_player:
-		Sfx.play(w.snd, -5.0, w.pit)
+		Sfx.shot(w.id, true)
 	else:
-		Sfx.play_at(w.snd, muzzle(), 4.0, w.pit)
+		Sfx.shot(w.id, false, muzzle())
 	if w.kind == "melee":
 		_slash(w)
 		_tell("swing", [aid, cur])

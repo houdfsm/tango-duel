@@ -1,7 +1,7 @@
 class_name Barrier extends StaticBody3D
 ## Deployable shield wall.
 
-const HP := 260.0
+const HP := 180.0
 var hp := HP
 var life := 16.0
 var wid := -1                  # number shared by every player online

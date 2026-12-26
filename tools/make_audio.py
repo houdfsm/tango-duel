@@ -35,26 +35,11 @@ def save(name, x, peak=0.9, drive=1.0):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
         w.writeframes((x * 32767).astype('<i2').tobytes())
 
-def gun(name, crack, body, thump, tau, wet, d=0.5, drive=2.2, tl=0.7):
-    c = band(noise(d), 1800, 12000) * env(d, 0.012) * crack
-    b = band(noise(d), 180, 2600) * env(d, tau) * body
-    th = sweep(d, 190, 48, 0.03) * env(d, tau * 1.5) * thump
-    mech = band(noise(0.05), 2500, 9000) * env(0.05, 0.008) * 0.18
-    save(name, tail(mix(d, (0, c * 0.35), (0, b * 1.3), (0, th), (0.055, mech)), tl, wet, tau=tl * 0.35), 0.92, drive)
-gun('ar', 1.0, 1.0, 0.8, 0.045, 0.22)
-gun('smg', 1.1, 0.8, 0.45, 0.028, 0.14, 0.35, tl=0.45)
-gun('shotgun', 0.9, 1.5, 1.3, 0.085, 0.38, 0.6, 3.0, 0.9)
-gun('sniper', 1.5, 1.3, 1.3, 0.09, 0.55, 0.7, 3.2, 1.5)
-gun('lmg', 0.9, 1.1, 1.0, 0.05, 0.24)
-gun('pistol', 1.1, 0.85, 0.55, 0.035, 0.2, 0.4, tl=0.5)
-gun('revolver', 1.2, 1.2, 1.2, 0.07, 0.4, 0.6, 2.8, 0.9)
 
 d = 0.4
-save('plasma', tail((sweep(d, 1900, 220, 0.05) + 0.5 * sweep(d, 2870, 330, 0.05)) * env(d, 0.07) + band(noise(d), 900, 6000) * env(d, 0.03) * 0.25, 0.4, 0.2), 0.7, 1.6)
 d = 1.0
 save('rocket', tail(band(noise(d), 120, 2200) * env(d, 0.22, 0.01) + sweep(d, 160, 50, 0.06) * env(d, 0.12), 0.8, 0.3), 0.9, 2)
 d = 1.6
-save('explosion', tail(band(noise(d), 25, 900) * env(d, 0.28) * 1.6 + sweep(d, 120, 28, 0.12) * env(d, 0.35) * 1.4 + band(noise(d), 1500, 9000) * env(d, 0.03) * 0.3, 1.4, 0.5, 40, 1400, 0.5), 0.95, 3)
 d = 0.35
 wh = band(noise(d), 700, 5000) * np.exp(-((t(d) - 0.11) / 0.05) ** 2)
 save('swing', wh, 0.5)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Several copies on one computer play a match by themselves.
 ## Host:  godot --headless --path . -s tools/net_test.gd -- --enet=7801 --auto --quit --people=2 --mode=0 --sides=0 --rounds=2
 ## Guest: the same with --guest
+## With --shop everybody really opens the shop, buys something and presses READY.
 ## With --code=FILE instead of --enet they meet over the internet, using a real room code.
 var t0 := 0
 
@@ -39,6 +40,7 @@ func _init() -> void:
 	print(tag, " seat=", Net.me, " in game after ", _s(), "s, fighters=", g.act.size())
 	var stop := float(args.get("time", "75"))
 	var jumps := 0
+	var shops := 0
 	var worst := 0.0
 	var walked := 0.0
 	var was: Vector3 = g.player.global_position
@@ -51,6 +53,11 @@ func _init() -> void:
 	while _s() < stop and is_instance_valid(g) and not g.over:
 		await physics_frame
 		if not is_instance_valid(g): break
+		if g.shop and g.shop.left < 29.0 - Net.me:       # one after the other
+			for i in [0, 1, 6, 4, 2, 3]:
+				if g.shop.purse.buy_gun(i): break
+			shops += 1
+			g.shop.close()
 		if not Net.playing:
 			args.erase("auto")
 			break
@@ -73,7 +80,7 @@ func _init() -> void:
 			Net.leave("BYE")
 			break
 	if is_instance_valid(g):
-		print(tag, " t=%.0f over=%s round=%d wave=%d scores=%s level=%s kills=%s jumps=%d worst=%.2fm me: frozen=%s dead=%s walked=%.0fm" % [_s(), g.over, g.round_i, g.wave, g.scores, g.level, g.people().map(func(a: Node) -> int: return a.stats.kills), jumps, worst, g.player.frozen, g.player.dead, walked])
+		print(tag, " t=%.0f over=%s round=%d wave=%d scores=%s level=%s kills=%s jumps=%d worst=%.2fm me: frozen=%s dead=%s walked=%.0fm shops=%d money=%s guns=%s" % [_s(), g.over, g.round_i, g.wave, g.scores, g.level, g.people().map(func(a: Node) -> int: return a.stats.kills), jumps, worst, g.player.frozen, g.player.dead, walked, shops, g.purses[g.player].money if g.purses.has(g.player) else -1, g.player.allowed])
 	else:
 		print(tag, " match closed: on=", Net.on, " notice=", Net.notice)
 	if args.has("pics"):

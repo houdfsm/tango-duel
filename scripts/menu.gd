@@ -59,7 +59,7 @@ func _load_map() -> void:
 	_dummy.spawn(at)
 	_robot = Fighter.new(_dummy, "swat")
 	add_child(_robot)
-	_dummy.cur = [0, 1, 4, 5, 6][Game.cfg.map]
+	_dummy.cur = maxi(0, Weapons.index_of(Game.cfg.fav))
 	_robot.hold(_dummy.cur)
 	_t = 0.0
 
@@ -152,9 +152,12 @@ func _build() -> void:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 8)
 	v.add_child(r)
-	for t: Array in [["CONTROLS", _controls], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
+	for t: Array in [["WEAPONS", _weapons], ["CONTROLS", _controls], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
 		var b := UI.button(t[0], t[1], false, 20)
-		b.custom_minimum_size = Vector2(138, 42)
+		b.custom_minimum_size = Vector2(109, 42)
+		for st in ["normal", "hover", "pressed"]:
+			b.get_theme_stylebox(st).content_margin_left = 4
+			b.get_theme_stylebox(st).content_margin_right = 4
 		r.add_child(b)
 	_credit_card()
 	main.add_child(Updater.card())
@@ -236,6 +239,13 @@ func _popup(title: String) -> VBoxContainer:
 func _close(v: VBoxContainer) -> void:
 	v.add_child(UI.button("BACK", func() -> void: (v.get_meta("root") as Node).queue_free(), true))
 
+func _weapons() -> void:
+	var a := Armory.new()
+	a.done.connect(func() -> void:
+		_dummy.cur = maxi(0, Weapons.index_of(Game.cfg.fav))
+		_robot.hold(_dummy.cur))
+	main.add_child(a)
+
 func _controls() -> void:
 	var v := _popup("CONTROLS")
 	var K := Game.key_label
@@ -243,7 +253,7 @@ func _controls() -> void:
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 36)
 	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "%s, or CTRL while sprinting" % K.call("slide")], ["Change sight / scope", K.call("scope")],
-		["Reload", K.call("reload")], ["Weapons", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Dance (1 - 8 picks the move)", K.call("dance")], ["Render stats", "F3"], ["Pause", "ESC"]]:
+		["Reload", K.call("reload")], ["Weapons (buy them before a round)", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Dance (1 - 8 picks the move)", K.call("dance")], ["Big map", K.call("map")], ["Render stats", "F3"], ["Pause", "ESC"]]:
 		var a := UI.label(r[0], 21, Color(0.78, 0.82, 0.88), false)
 		a.custom_minimum_size.x = 300
 		g.add_child(a)
@@ -264,6 +274,7 @@ func _credits() -> void:
 	add.call("Weapons: Stein Indie, 3dmodelscc0, OpenGameArt RPG-7 (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Footsteps: Fantozzi, Corsica_S (CC0)   /   Online: Godot Iroh (MIT)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Gun sounds: The Free Firearm Sound Library (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Typeface: Rajdhani, Indian Type Foundry (OFL)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Thanks for playing.", 20, UI.ACC)
 	_close(v)

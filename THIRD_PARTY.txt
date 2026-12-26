@@ -23,6 +23,10 @@ Footsteps and sliding (both CC0 1.0)
   "42 Snow and Gravel Footsteps", recorded by Corsica_S, submitted by qubodup - https://opengameart.org/content/42-snow-and-gravel-footsteps
   Changes: cut into single steps, filtered and evened out in volume.
 
+Gunshots and explosions (CC0 1.0)
+  "The Free Firearm Sound Library" by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney - https://opengameart.org/content/the-free-firearm-sound-library
+  Changes: cut into single shots, layered, equalised and evened out in volume (tools/make_guns.py).
+
 Online play (godot_iroh.dll)
   Godot Iroh 0.2.0 by Tipragot - https://github.com/tipragot/godot-iroh
   Used under the MIT License (full text at the end of this file).

@@ -11,8 +11,10 @@ var _amb: AudioStreamPlayer
 var _dance: AudioStreamPlayer
 var _music_db := -6.0
 var _step_i := 0
+var _shot_i := 0
 
-const NAMES := ["ar", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "plasma", "rocket", "explosion", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
+const GUNS := ["ak47", "m4a1", "mp5", "mac10", "shotgun", "m700", "m14", "m1911"]
+const NAMES := ["rpg7_0", "explosion0", "explosion1", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
 	"slide0", "slide1", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
 	"drink", "shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath"]
 
@@ -24,10 +26,13 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	for n: String in NAMES:
 		lib[n] = load("res://assets/audio/%s.wav" % n)
+	for g: String in GUNS:                 # real recordings, see tools/make_guns.py
+		for v: String in ["_0", "_1", "_2", "_m0", "_m1", "_m2", "_f0", "_f1"]:
+			lib[g + v] = load("res://assets/audio/%s.wav" % (g + v))
 	for n: String in ["stone", "sand", "snow"]:
 		for i in 6:
 			lib[n + str(i)] = load("res://assets/audio/%s%d.wav" % [n, i])
-	for i in 28:
+	for i in 40:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "SFX"
 		p.unit_size = 9.0
@@ -36,7 +41,7 @@ func _ready() -> void:
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_p3.append(p)
-	for i in 16:
+	for i in 28:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
 		add_child(p)
@@ -113,6 +118,21 @@ func step(pos: Vector3, own: bool, crouched: bool, running: bool) -> void:
 	else:
 		play_at(n, pos, db - 5.0, randf_range(0.94, 1.04))
 
+## A weapon goes off. Your own is loud and wide; from far away only the rumble and the echo arrive.
+func shot(id: String, own: bool, pos := Vector3.ZERO) -> void:
+	_shot_i = (_shot_i + 1 + randi() % 2) % 3
+	if id not in GUNS:
+		var n := "swing" if id == "katana" else id + "_0"
+		if own: play(n, -5.0)
+		else: play_at(n, pos, 4.0, 1.0, 9.0 if id == "katana" else 16.0)
+	elif own:
+		play("%s_%d" % [id, _shot_i], -4.0)
+	else:
+		var cam := get_viewport().get_camera_3d()
+		var d := cam.global_position.distance_to(pos) if cam else 0.0
+		if d > 34.0: play_at("%s_f%d" % [id, _shot_i % 2], pos, 6.0, 1.0, 20.0)
+		else: play_at("%s_m%d" % [id, _shot_i], pos, 3.0, 1.0, 12.0)
+
 func play(n: String, db := 0.0, pitch := 1.0) -> void:
 	var p := _p2[_i2]
 	_i2 = (_i2 + 1) % _p2.size()
@@ -121,11 +141,13 @@ func play(n: String, db := 0.0, pitch := 1.0) -> void:
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
 	p.play()
 
-func play_at(n: String, pos: Vector3, db := 0.0, pitch := 1.0) -> void:
+func play_at(n: String, pos: Vector3, db := 0.0, pitch := 1.0, size := 9.0) -> void:
 	var p := _p3[_i3]
 	_i3 = (_i3 + 1) % _p3.size()
 	p.stream = lib[n]
 	p.global_position = pos
 	p.volume_db = db
+	p.unit_size = size
+	p.max_distance = 90.0 if size < 10.0 else 170.0
 	p.pitch_scale = pitch * randf_range(0.96, 1.04)
 	p.play()

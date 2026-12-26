@@ -33,6 +33,9 @@ var _glass: ColorRect
 var _lens: ShaderMaterial
 var _beat := 0.0
 var _range := 0.0
+var map: MiniMap
+var _paid := 0
+var _paid_t := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -46,6 +49,14 @@ func _ready() -> void:
 	var v := ShaderMaterial.new()
 	v.shader = load("res://scripts/vignette.gdshader")
 	_layer(v)
+	map = MiniMap.new()
+	map.m = m
+	map.p = p
+	add_child(map)
+	if m.purses.has(p):
+		m.purses[p].paid.connect(func(n: int) -> void:
+			_paid = n if _paid_t <= 0.0 else _paid + n
+			_paid_t = 3.0)
 	p.dealt.connect(func(a: float, head: bool, killed: bool, pos: Vector3, on_shield: bool) -> void:
 		hit_t = 0.22 if not killed else 0.5
 		hit_col = RED if killed else (ORG if head else W)
@@ -99,6 +110,7 @@ func _process(delta: float) -> void:
 	hit_t = maxf(0.0, hit_t - delta)
 	big_t = maxf(0.0, big_t - delta)
 	toast_t = maxf(0.0, toast_t - delta)
+	_paid_t = maxf(0.0, _paid_t - delta)
 	_slot_t = maxf(0.0, _slot_t - delta)
 	red = maxf(0.0, red - delta * 1.4)
 	blue = maxf(0.0, blue - delta * 2.0)
@@ -347,7 +359,7 @@ func _top(s: Vector2) -> void:
 		elif m.rule.has("name"):
 			txt(fb, Vector2(x, 104), m.rule.name, 20, Color("c77dff"), 1)
 	txt(fs, Vector2(26, 34), m.subtitle(), 17, Color(W, 0.6))
-	var by := 66.0
+	var by := 68.0 + MiniMap.PX
 	for r: Array in m.board():
 		_skew(Rect2(24, by - 17, 196, 23), Color(0.02, 0.03, 0.05, 0.6), 5.0)
 		draw_rect(Rect2(28, by - 13, 4, 15), Color(r[2], 1.0 if r[3] else 0.3))
@@ -376,6 +388,11 @@ func _vitals(s: Vector2) -> void:
 	var b := Vector2(30, s.y - 84)
 	_bar(b, _sh, BLUE)
 	_bar(b + Vector2(-4, 24), _hp, GRN if p.hp > 35.0 else RED, 250, 24)
+	if m.purses.has(p):
+		var t := Purse.money_text(m.purses[p].money)
+		txt(fb, b + Vector2(-2, -10), t, 24, GRN)
+		if _paid_t > 0.0:
+			txt(fb, b + Vector2(12 + fb.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x, -10), "+%s" % Purse.money_text(_paid), 20, Color(ORG, minf(1.0, _paid_t)))
 	txt(fb, b + Vector2(270, 14), str(ceili(p.shield)), 22, BLUE)
 	txt(fb, b + Vector2(266, 46), str(ceili(p.hp)), 32, W)
 
@@ -408,7 +425,7 @@ func _ammo(s: Vector2) -> void:
 			txt(fb, Vector2(s.x - 30, y), str((i + 1) % 10), 17, Color(ORG, al), 2)
 
 func _items(s: Vector2) -> void:
-	txt(fs, Vector2(s.x * 0.5, s.y - 8), "%s  DANCE     %s  SLIDE     %s  CHANGE SIGHT" % [Game.key_label("dance"), Game.key_label("slide"), Game.key_label("scope")], 13, Color(W, 0.55), 1)
+	txt(fs, Vector2(s.x * 0.5, s.y - 8), "%s  MAP     %s  DANCE     %s  SLIDE     %s  CHANGE SIGHT" % [Game.key_label("map"), Game.key_label("dance"), Game.key_label("slide"), Game.key_label("scope")], 13, Color(W, 0.55), 1)
 	var x := s.x * 0.5 - 142
 	var y := s.y - 74
 	for it: Array in [["drink", "POTION", BLUE], ["medkit", "MEDKIT", RED], ["barrier", "WALL", Color("9a8cff")], ["grenade", "FRAG", Color("b4e34a")]]:

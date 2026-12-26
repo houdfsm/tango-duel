@@ -237,7 +237,7 @@ func boom(pos: Vector3) -> void:
 	burst("debris", pos + Vector3.UP * 0.2)
 	flash(pos + Vector3.UP * 0.8, Color(1, 0.6, 0.25), 14.0, 14.0, 0.35)
 	mark(pos, Vector3.UP, _scorch, 3.4)
-	Sfx.play_at("explosion", pos, 8.0)
+	Sfx.play_at("explosion%d" % (randi() % 2), pos, 9.0, 1.0, 14.0)
 	var c := get_viewport().get_camera_3d()
 	if c:
 		cam_shake = maxf(cam_shake, clampf(1.3 - c.global_position.distance_to(pos) / 22.0, 0.0, 1.0))

@@ -1,6 +1,6 @@
 # Tango Duel
 
-**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with realistic weapons and scopes, human fighters and four game modes. It keeps itself up to date. Game created by Tango.**
+**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with realistic weapons and scopes, real gun sounds, a weapon shop, human fighters and four game modes. It keeps itself up to date. Game created by Tango.**
 
 ![Main menu](docs/menu.jpg)
 
@@ -8,7 +8,11 @@
 |---|---|
 | ![](docs/friends.jpg) | ![](docs/online.jpg) |
 
-| Blackgate Prison | Sniper scope |
+| Buy weapons before every round | Look at every weapon and choose its sight |
+|---|---|
+| ![](docs/shop.jpg) | ![](docs/weapons.jpg) |
+
+| Blackgate Prison, with the mini map | Sniper scope |
 |---|---|
 | ![](docs/prison.jpg) | ![](docs/scope.jpg) |
 | **Sunstone Ruins** | **Rust Harbor** |
@@ -66,6 +70,32 @@ Good to know:
 - Players connect directly to each other when possible, so people in your room could see your internet (IP) address. Only play with people you trust.
 - If a direct connection is impossible, the game uses the free public relays of [Iroh](https://www.iroh.computer). They have speed limits and no guarantee, so a game may then lag.
 
+## Money and weapons
+
+In **Duel** and **Survival** you start with a pistol, a katana and some money. Before every round (or wave) the shop opens for 30 seconds:
+
+- Click a weapon twice or press its number to buy it. Do it again to give it back.
+- You can also buy potions, medkits, shield walls, grenades and a full shield.
+- Click **READY** or press **B** to start. Online, the round starts as soon as everybody is ready.
+
+| | Duel | Survival |
+|---|---|---|
+| Start | $3,000 | $2,500 |
+| Every kill | $300 | $150 to $500, depending on the enemy |
+| Round or wave | $3,000 for a win, $2,000 to $3,400 for a loss | $1,000 plus $150 per wave |
+| Your weapons | You keep them until you die | You keep them |
+
+You can carry up to $12,000. The bots buy their weapons too. In Gun Game and Party the weapons are part of the rules, so there is no shop.
+
+**WEAPONS** in the main menu shows every weapon from all sides with its damage, range and speed. Choose its sight there, and your favourite: it is selected first in the shop.
+
+## Mini map
+
+The map in the top left corner turns with you. Press **M** for the big one, with everything you can pick up.
+
+- **White arrow:** you. **Coloured arrows:** your friends.
+- **Red arrows:** enemies you can see, or who fired in the last two seconds.
+
 ## Controls
 
 Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The Controls screen in the menu shows the letters for your own keyboard.
@@ -80,6 +110,8 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 | Reload | R |
 | Weapons | 1 to 0, or mouse wheel |
 | Last weapon | X |
+| Big map | M |
+| Close the shop | B |
 | Drink shield potion (+50 shield) | Q |
 | Medkit (+65 health) | H |
 | Deploy shield wall | E |
@@ -92,9 +124,9 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 
 | Mode | How it works |
 |---|---|
-| **Duel** | 12 rounds against one bot with every weapon. Most rounds won takes the match. |
+| **Duel** | 12 rounds against one bot. Win money and buy better weapons before each round. Most rounds won takes the match. |
 | **Gun Game** | Every kill gives you the next weapon. The last one is the katana. First to 10 kills wins. Falling off the map costs you a weapon. |
-| **Survival** | Waves of soldiers, tiny samurai, rocket guys and giants. They get more numerous each wave. Dance after a kill for style points. Your best wave is saved. |
+| **Survival** | Waves of soldiers, tiny samurai, rocket guys and giants. They get more numerous each wave. Spend what you earn between waves. Dance after a kill for style points. Your best wave is saved. |
 | **Party** | 8 rounds, each with a surprise rule: moon gravity, big heads, a giant bot, a pocket-size bot, rockets only, katanas only, shotguns on trampolines, dancing that heals you, and more. |
 
 ## What is in the game
@@ -107,6 +139,7 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 - **4 bot levels:** Easy, Normal, Hard, Insane. The bot only reacts to what it can see or hear.
 
 - **Sliding:** slide under fire, and jump out of a slide to keep your speed.
+- **Real gun sounds:** recordings of real rifles, pistols and shotguns, with their echo, and duller from far away.
 - **Real footsteps** for stone, sand and snow. Their volume has its own slider in Settings.
 
 ## Aiming
@@ -160,6 +193,8 @@ To build the app yourself: **Editor > Manage Export Templates > Download**, then
 | `scripts/modes.gd` | Game modes, party rules, jokes |
 | `scripts/fighter.gd`, `rig.gd` | The human body: posing, dances, falling |
 | `scripts/arena.gd` | The five maps |
+| `scripts/purse.gd`, `armory.gd` | Money and prices, the weapon screen and shop |
+| `scripts/minimap.gd` | Mini map and big map |
 | `scripts/game.gd` | Settings, difficulty levels, graphics presets |
 | `scripts/net.gd`, `lobby.gd`, `online.gd` | Rooms, the room screen, online matches |
 | `scripts/updater.gd` | Automatic updates |
@@ -174,6 +209,8 @@ godot --headless --path . -s tools/flow_test.gd
 godot --headless --path . -s tools/modes_test.gd
 ```
 
+After changing a map, a weapon or a sight, run `tools/bake_optics.gd` and `tools/bake_ui.tscn` again: they make the sight models, the weapon pictures and the mini maps.
+
 `tools/net_test.gd` lets several copies on one computer play an online match by themselves. The first lines of the file show how.
 
 ## Credits
@@ -187,6 +224,7 @@ godot --headless --path . -s tools/modes_test.gd
 - Font: Rajdhani by Indian Type Foundry (SIL Open Font License, see `assets/fonts/OFL.txt`)
 - Full licence texts: [THIRD_PARTY.txt](THIRD_PARTY.txt)
 - Footsteps: [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) and [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) by Corsica_S and qubodup (both CC0)
+- Gunshots and explosions: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (CC0)
 - Online connection: [Godot Iroh](https://github.com/tipragot/godot-iroh) by Tipragot (MIT)
 - Other sound effects and music: generated by `tools/make_audio.py`
 
@@ -195,8 +233,8 @@ godot --headless --path . -s tools/modes_test.gd
 Set the new number in `project.godot` (`config/version`) and `export_presets.cfg`, commit and push. Then push the same number as a tag, and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
 
 ```
-git tag v1.3.1
-git push origin v1.3.1
+git tag v1.4.1
+git push origin v1.4.1
 ```
 
 Players get the new version by themselves the next time they start the game.

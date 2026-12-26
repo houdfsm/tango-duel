@@ -2,6 +2,7 @@ extends SceneTree
 ## Plays through the special rules of each mode: godot --headless --path . -s tools/modes_test.gd
 ## Faster in three copies at once: add -- --part=1, --part=2 (party, first half), --part=3 (party, second half)
 var fails := 0
+var shops := 0
 
 func ok(name: String, cond: bool, info: Variant = "") -> void:
 	if not cond:
@@ -18,12 +19,21 @@ func start(mode: int, extra := {}) -> Node:
 	for k: String in extra: game.args[k] = extra[k]
 	var m: Node = load("res://scenes/match.tscn").instantiate()
 	root.add_child(m)
+	_shut_shops(m)
 	while not m.live:
 		await physics_frame
 	for b in m.bots:
 		b.brain.set_physics_process(false)
 		b.wish = Vector3.ZERO
 	return m
+
+## Nobody is there to press READY.
+func _shut_shops(m: Node) -> void:
+	while is_instance_valid(m) and not m.is_queued_for_deletion():
+		if m.shop:
+			shops += 1
+			m.shop.close()
+		await process_frame
 
 func end(m: Node) -> void:
 	root.get_node("Fx").clear()
@@ -71,6 +81,7 @@ func _fights() -> void:
 	while not m.over: await physics_frame
 	ok("winner dances on the end screen", p.dancing >= 0 and p.body.visible and m.bot.dancing >= 0)
 	await end(m)
+	ok("gun game: no shop", shops == 0)
 	# --- survival
 	m = await start(2)
 	p = m.player
@@ -84,6 +95,7 @@ func _fights() -> void:
 			if not b.dead and not b.frozen: b.take(999.0, p, "TEST", false, p.eye())
 		await physics_frame
 	ok("survival: reaches wave 4", m.wave == 4, "kills %d points %d" % [m.kills, m.points])
+	ok("survival: shop before every wave", shops == 4 and m.purses[p].money > 2500 + 13 * 150, [shops, m.purses[p].money])
 	ok("survival: scores kills", m.kills == 3 + 4 + 6 and m.points > 1500, m.kills)
 	p.take(99999.0, m.bots[0], "TEST", false, p.eye())
 	while not m.over: await physics_frame

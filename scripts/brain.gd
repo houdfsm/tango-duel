@@ -64,7 +64,10 @@ func new_round() -> void:
 	# A different favourite gun each round keeps the duel varied.
 	fav = randi() % 8
 	if not me.allowed.is_empty():
-		fav = me.allowed[randi() % me.allowed.size()]
+		var guns: Array = me.allowed.filter(func(i: int) -> bool: return i not in Purse.BASE)
+		if guns.is_empty():
+			guns = me.allowed if me.allowed.size() == 1 or Weapons.PISTOL not in me.allowed else [Weapons.PISTOL]
+		fav = guns[randi() % guns.size()]
 	dance_t = 0.0
 	dance_roll = randf_range(1.0, 2.5)
 	if Game.args.has("fav"):
@@ -172,7 +175,7 @@ func _weapon_choice(delta: float, dist: float) -> void:
 		var q: Dictionary = Weapons.LIST[i]
 		if not me.can_use(i):
 			continue
-		if q.kind == "melee" and me.allowed.is_empty():
+		if q.kind == "melee" and me.allowed.size() != 1:
 			if r > 3.5 or me.hp < 40.0:
 				continue
 		elif q.kind != "melee" and me.ammo[i].mag + me.ammo[i].res <= 0:

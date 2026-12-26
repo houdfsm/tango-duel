@@ -40,6 +40,8 @@ var _run := 0.0
 var _show_cam: Camera3D
 var _show_at := Vector3.ZERO
 var _show_yaw := 0.0
+var purses := {}              # fighter -> their money and guns (Duel and Survival)
+var shop: Armory
 
 func _ready() -> void:
 	_world()
@@ -57,6 +59,8 @@ func _ready() -> void:
 	player.foe = bot
 	for p: Pickup in arena.pickups:
 		p.fighters = [player] + bots
+	_open_purse(player)
+	if mode == Modes.DUEL: _open_purse(bot)
 	if Game.args.has("auto"):
 		player.control = false
 		brain2 = _brain(player, bot, Game.DIFFS[int(Game.args.get("diff2", Game.cfg.diff))])
@@ -140,6 +144,72 @@ func _rehearse() -> void:
 	for n in props:
 		n.queue_free()
 
+# --- money and weapons ------------------------------------------------------------
+
+func shops() -> bool:
+	return mode in [Modes.DUEL, Modes.SURVIVAL] and not Game.args.has("allguns")
+
+func _open_purse(a: Actor) -> void:
+	if shops():
+		purses[a] = Purse.new()
+		if mode == Modes.SURVIVAL: purses[a].money = 2500
+
+## The weapons a fighter may use now. Empty means all of them.
+func _loadout(a: Actor) -> Array:
+	if rule.has("only"):
+		return Modes.ids(rule.only)
+	return purses[a].guns if purses.has(a) else []
+
+## Puts a weapon in somebody's hands without the switching animation.
+func _hand(a: Actor, i: int) -> void:
+	a.cur = i
+	a.reload_t = 0.0
+	if a == player: player._show(i)
+	a.body.hold(i)
+
+func _pay(a: Actor, n: int) -> void:
+	if purses.has(a):
+		purses[a].earn(n)
+
+func _bots_buy() -> void:
+	for a: Actor in purses:
+		if a.brain:
+			purses[a].auto_buy(a)
+			_hand(a, purses[a].best())
+			a.brain.new_round()
+
+## Opens the shop and returns at once; shop is null again when it closes.
+func _open_shop(secs: float) -> void:
+	if not purses.has(player) or player.dead:
+		return
+	if Game.args.has("auto") and not Game.args.has("shop"):
+		purses[player].auto_buy(player)
+		_hand(player, purses[player].best())
+		if brain2: brain2.new_round()
+		return
+	shop = Armory.new(purses[player], player, secs)
+	player.shopping = true
+	hud.visible = false
+	ui.add_child(shop)
+	if not Game.args.has("auto") and _pause == null:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	shop.done.connect(func() -> void:
+		shop = null
+		hud.visible = not over
+		player.shopping = false
+		if not player.dead: _hand(player, purses[player].best() if not purses[player].fresh.is_empty() or not player.can_use(player.cur) else player.cur)
+		if not Game.args.has("auto") and _pause == null and not over:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+
+## Buying time before a round, alone against bots.
+func _buy_time() -> void:
+	if not shops():
+		return
+	_bots_buy()
+	_open_shop(Purse.SHOP_TIME)
+	while shop:
+		await get_tree().process_frame
+
 ## Names over the two scores, and the line in the corner.
 func labels() -> Array:
 	return ["YOU", "BOT"]
@@ -204,6 +274,7 @@ func _play() -> void:
 	while round_i < int(Game.args.get("rounds", str(rounds()))):
 		round_i += 1
 		_begin_round()
+		await _buy_time()
 		var last := round_i == rounds()
 		for n in [3, 2, 1]:
 			if rule.has("name"):
@@ -231,6 +302,8 @@ func _begin_round() -> void:
 		rule = bag.pop_back()
 		if Game.args.has("rule"):
 			rule = Modes.RULES[int(Game.args.rule)]
+	for a: Actor in purses:
+		if a.dead: purses[a].drop_guns()
 	_apply_rule()
 	var flip := round_i % 2
 	for b in get_tree().get_nodes_in_group("barrier"):
@@ -258,7 +331,7 @@ func _apply_rule() -> void:
 		a.grav_k = rule.get("grav", 1.0)
 		a.jump_k = rule.get("jump", 1.0)
 		a.dance_heal = rule.get("heal", 0.0)
-		a.allowed = Modes.ids(rule.get("only", []))
+		a.allowed = _loadout(a)
 		a.inf_ammo = rule.has("only")
 		a.body.silly = rule.has("silly")
 		a.speed_k = rule.get("speed", 1.0)
@@ -267,10 +340,8 @@ func _apply_rule() -> void:
 	bot.dmg_mult = Game.diff().dmg * float(rule.get("dmg", 1.0))
 	player.dmg_mult = rule.get("dmg", 1.0)
 	bot.resize(rule.get("bot_size", 1.0), rule.get("head", 1.0))
-	if rule.has("only") and not Game.args.has("auto"):
-		player.cur = player.allowed[0]
-		player._show(player.cur)
-		player.body.hold(player.cur)
+	if not player.can_use(player.cur) and not Game.args.has("auto"):
+		_hand(player, purses[player].best() if purses.has(player) and not rule.has("only") else player.allowed[0])
 	Engine.time_scale = float(Game.args.get("speed", "1")) * _pace
 
 # --- gun game ------------------------------------------------------------------
@@ -356,10 +427,10 @@ func _respawn(v: Actor) -> void:
 # --- survival --------------------------------------------------------------------
 
 const KINDS := {
-	grunt = {name = "SOLDIER", size = 1.0, hp = 42.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
-	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 24.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
-	giant = {name = "GIANT", size = 1.45, hp = 180.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
-	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 42.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
+	grunt = {name = "SOLDIER", size = 1.0, hp = 30.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
+	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 16.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
+	giant = {name = "GIANT", size = 1.45, hp = 125.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
+	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 30.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
 }
 
 func _play_survival() -> void:
@@ -377,6 +448,7 @@ func _play_survival() -> void:
 			to_spawn.append(k)
 		if wave >= 3: to_spawn.append("giant")
 		if wave >= 7: to_spawn.append("giant")
+		await _buy_time()
 		await _countdown("WAVE %d   /   %d ENEMIES" % [wave, to_spawn.size()])
 		player.frozen = false
 		_spawn_t = 0.0
@@ -385,6 +457,7 @@ func _play_survival() -> void:
 		if player.dead:
 			break
 		points += wave * 250
+		_pay(player, Purse.WIN / 3 + wave * 150)
 		player.hp = minf(player.max_hp, player.hp + 50.0)
 		player.shield = minf(100.0, player.shield + 50.0)
 		for k: String in Actor.MAX_ITEMS:
@@ -447,6 +520,7 @@ func _survival_kill(v: Actor, killer: Actor, head: bool) -> void:
 	if killer == player:
 		kills += 1
 		points += int(KINDS[v.get_meta("kind", "grunt")].pts) + (50 if head else 0)
+		_pay(player, KINDS[v.get_meta("kind", "grunt")].pts)
 	v.set_meta("free", false)
 	await _wait(3.0)
 	if is_instance_valid(v):
@@ -508,6 +582,8 @@ func _on_died(v: Actor, killer: Actor, w: String, head: bool) -> void:
 		hud.kill("%s   [%s]   %s%s" % [killer.display, w, who, "  (HEADSHOT)" if head else ""], col)
 	if v != player:
 		hud.say((jokes[randi() % jokes.size()] as String % v.display).to_upper(), Hud.W)
+	if mode == Modes.DUEL and killer and killer != v:
+		_pay(killer, Purse.KILL)
 	if killer == player and v != player:
 		var now := Time.get_ticks_msec() * 0.001
 		_streak = _streak + 1 if now - _last_kill < 6.0 else 1
@@ -540,6 +616,9 @@ func _end_round(winner: int, how: String) -> void:
 	history.append(winner)
 	if winner < 2:
 		score[winner] += 1
+	if purses.has(bot):
+		purses[player].round_over(winner == 0, winner == 2)
+		purses[bot].round_over(winner == 1, winner == 2)
 	if Game.args.has("auto"):
 		print("ROUND %d winner=%s by=%s t=%.1f hp=%d/%d fps=%d" % [round_i, ["P", "B", "draw"][winner], how, ROUND_TIME - time_left, player.hp, bot.hp, Engine.get_frames_per_second()])
 	else:
@@ -661,6 +740,8 @@ func _input(e: InputEvent) -> void:
 	if e.is_action_pressed("ui_cancel") and _pause == null:
 		_open_pause()
 		get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("map") and hud.visible:
+		hud.map.toggle()
 	elif e.is_action_pressed("stats"):
 		show_stats = not show_stats
 
@@ -700,7 +781,7 @@ func _resume() -> void:
 	_pause.queue_free()
 	_pause = null
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if shop else Input.MOUSE_MODE_CAPTURED
 
 func _process(delta: float) -> void:
 	Sfx.dance(_everyone().any(func(a: Actor) -> bool: return a.dancing >= 0))

@@ -43,8 +43,20 @@ func _init() -> void:
 	for i in 5:
 		ok("arena %d" % i, press(["SUNSTONE", "NEON", "FROSTLINE", "BLACKGATE", "RUST"][i]))
 		await wait(0.3)
-	for i in 4:
-		ok("mode %d" % i, press(["GUN GAME", "SURVIVAL", "PARTY", "DUEL"][i]) and game.cfg.mode == [1, 2, 3, 0][i])
+	for i in 5:
+		ok("mode %d" % i, press(["GUN GAME", "SURVIVAL", "PARTY", "4 VS 4", "DUEL"][i]) and game.cfg.mode == [1, 2, 3, 4, 0][i])
+	# another fighter: he stands in the menu at once
+	ok("menu: FIGHTERS", press("FIGHTERS") and not current_scene.main.visible)
+	await wait(0.3)
+	var list: Node = current_scene.ui.get_child(current_scene.ui.get_child_count() - 1)
+	for id: String in ["tralalero", "clavicle"]:
+		list._cards[id].pressed.emit()
+		await wait(0.2)
+		ok("fighter " + id, game.cfg.skin == id and current_scene._robot.look == id)
+	ok("fighters: done", press("DONE"))
+	await wait(0.2)
+	ok("back in the menu", current_scene.main.visible and press("CONTROLS") and press("BACK"))
+	await wait(0.1)
 	ok("maker's name on the main screen", root.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "TANGO" and l.is_visible_in_tree()))
 	press("SETTINGS")
 	for i in 3:
@@ -79,8 +91,35 @@ func _init() -> void:
 	m._open_pause()
 	ok("quit to menu", press("QUIT TO MENU"))
 	ok("menu is back", await until(func() -> bool: return current_scene != null and current_scene.name == "Menu" and not paused))
+	await _four()
 	for k in keep:
 		game.cfg[k] = keep[k]
 	game.save_cfg()
 	print("FLOW TEST fails=", fails)
 	quit(fails)
+
+## 4 vs 4 alone: it uses the online match, but must feel like any other game against bots.
+func _four() -> void:
+	var net: Node = root.get_node("Net")
+	await wait(0.6)
+	press("4 VS 4")
+	ok("4 vs 4: fight", press("FIGHT"))
+	ok("4 vs 4: shop opens", await until(func() -> bool: return net.game != null and net.game.shop != null, 20.0))
+	var m: Node = net.game
+	var first := m.get_instance_id()
+	ok("4 vs 4: four against four", m.squad(0).size() == 4 and m.squad(1).size() == 4 and m.player.team == 0 and m.player.get_meta("look") == "clavicle")
+	ok("4 vs 4: ready", press("READY"))
+	ok("4 vs 4: goes live", await until(func() -> bool: return m.live))
+	m._open_pause()
+	await wait(0.2)
+	var t: float = m.time_left
+	await wait(0.4)
+	ok("4 vs 4: pause really stops it", paused and is_equal_approx(t, m.time_left))
+	ok("4 vs 4: restart", press("RESTART MATCH"))
+	ok("4 vs 4: a new match", await until(func() -> bool: return is_instance_valid(net.game) and net.game.get_instance_id() != first and net.game.shop != null and not paused, 20.0))
+	net.game._open_pause()
+	await wait(0.2)
+	ok("4 vs 4: quit to menu", press("QUIT TO MENU"))
+	ok("4 vs 4: menu without a room", await until(func() -> bool: return current_scene != null and current_scene.name == "Menu" and not paused and not net.on))
+	await wait(0.3)
+	ok("4 vs 4: nothing left open", get_nodes_in_group("popup").filter(func(c: Node) -> bool: return c.is_visible_in_tree()).is_empty())

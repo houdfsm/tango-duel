@@ -14,11 +14,13 @@ var _mode_desc: Label
 var _show_t := 5.0
 var _dummy: Actor
 var _robot: Fighter
+var _who: Button              # the name of your fighter beside him
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if (Game.args.has("auto") and not Game.args.has("host") and not Game.args.has("join")) or (Game.args.has("shot") and Game.args.get("scene", "") != "menu"):
-		get_tree().change_scene_to_file.call_deferred("res://scenes/match.tscn")
+		if Game.cfg.mode == Modes.SQUAD: Net.start_solo.call_deferred()
+		else: get_tree().change_scene_to_file.call_deferred("res://scenes/match.tscn")
 		return
 	Sfx.music(true, -8.0)
 	Sfx.ambience("")
@@ -31,7 +33,9 @@ func _ready() -> void:
 	add_child(ui)
 	_load_map()
 	_build()
-	Game.settings_changed.connect(func() -> void: Game.apply_graphics(arena.env, arena.sun))
+	Game.settings_changed.connect(func() -> void:
+		Game.apply_graphics(arena.env, arena.sun)
+		if _robot.look != Game.cfg.skin: _dress(true))
 	if Game.args.has("shot"):
 		await get_tree().create_timer(2.5).timeout
 		get_viewport().get_texture().get_image().save_jpg("%s/menu.jpg" % Game.args.shot, 0.9)
@@ -48,6 +52,7 @@ func _load_map() -> void:
 	if arena:
 		arena.queue_free()
 		_robot.queue_free()
+		_robot = null
 		_dummy.queue_free()
 		Fx.clear()
 	arena = Arena.new(Game.cfg.map)
@@ -57,11 +62,21 @@ func _load_map() -> void:
 	add_child(_dummy)
 	var at: Transform3D = arena.spawns[0]
 	_dummy.spawn(at)
-	_robot = Fighter.new(_dummy, "swat")
-	add_child(_robot)
 	_dummy.cur = maxi(0, Weapons.index_of(Game.cfg.fav))
-	_robot.hold(_dummy.cur)
+	_dress()
 	_t = 0.0
+
+## The chosen fighter, with the favourite weapon. A new one introduces himself.
+func _dress(new := false) -> void:
+	if _robot: _robot.queue_free()
+	_dummy.stop_dance()
+	_robot = Fighter.new(_dummy, Game.cfg.skin)
+	add_child(_robot)
+	_robot.hold(_dummy.cur)
+	if new:
+		_dummy.dance(randi() % 6)
+		_show_t = 6.0
+	if _who: _plate()
 
 func _process(delta: float) -> void:
 	if cam == null or _dummy == null:
@@ -108,7 +123,7 @@ func _build() -> void:
 	var title := UI.label("TANGO DUEL", 86, Color.WHITE)
 	title.add_theme_constant_override("line_spacing", -10)
 	v.add_child(title)
-	v.add_child(UI.label("SOLO OR ONLINE   /   4 GAME MODES   /   5 WAR ZONES   /   v" + str(ProjectSettings.get_setting("application/config/version")), 20, UI.ACC))
+	v.add_child(UI.label("SOLO OR ONLINE   /   5 GAME MODES   /   5 WAR ZONES   /   v" + str(ProjectSettings.get_setting("application/config/version")), 20, UI.ACC))
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
@@ -140,7 +155,7 @@ func _build() -> void:
 		h.add_child(b)
 	_desc = UI.label("", 18, Color(0.85, 0.88, 0.93), false)
 	v.add_child(_desc)
-	var play := UI.button("FIGHT", func() -> void: Game.go("res://scenes/match.tscn", Arena.MAPS[Game.cfg.map].name), true, 38)
+	var play := UI.button("FIGHT", _fight, true, 38)
 	play.custom_minimum_size = Vector2(284, 66)
 	var two := HBoxContainer.new()
 	two.add_theme_constant_override("separation", 8)
@@ -152,14 +167,22 @@ func _build() -> void:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 8)
 	v.add_child(r)
-	for t: Array in [["WEAPONS", _weapons], ["CONTROLS", func() -> void: main.add_child(Controls.new())], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
-		var b := UI.button(t[0], t[1], false, 20)
-		b.custom_minimum_size = Vector2(109, 42)
+	for t: Array in [["FIGHTERS", fighters], ["WEAPONS", _weapons], ["CONTROLS", func() -> void: main.add_child(Controls.new())], ["SETTINGS", func() -> void: main.add_child(UI.settings(func() -> void: pass))], ["CREDITS", _credits], ["QUIT", func() -> void: Game.quit()]]:
+		var b := UI.button(t[0], t[1], false, 18)
+		b.custom_minimum_size = Vector2(89, 42)
 		for st in ["normal", "hover", "pressed"]:
 			b.get_theme_stylebox(st).content_margin_left = 4
 			b.get_theme_stylebox(st).content_margin_right = 4
 		r.add_child(b)
 	_credit_card()
+	_who = UI.button("", fighters, false, 22)
+	_who.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_who.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_who.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_who.offset_right = -40
+	_who.offset_bottom = -196
+	main.add_child(_who)
+	_plate()
 	main.add_child(Updater.card())
 	if Game.cfg.update and Updater.version == "" and Updater._dir != "":
 		Updater.check()
@@ -167,6 +190,25 @@ func _build() -> void:
 	play.grab_focus()
 	if Net.on or Net.notice != "":
 		main.add_child(Lobby.new())
+
+func _fight() -> void:
+	if Game.cfg.mode == Modes.SQUAD: Net.start_solo()
+	else: Game.go("res://scenes/match.tscn", Arena.MAPS[Game.cfg.map].name)
+
+func _plate() -> void:
+	var c: Color = Fighter.TEAM_COL[Fighter.team_of(Game.cfg.skin)]
+	_who.text = "%s   /   CHANGE FIGHTER" % Fighter.name_of(Game.cfg.skin)
+	_who.add_theme_color_override("font_color", c.lightened(0.3))
+	var box := UI.sb(Color(UI.INK, 0.82), c, 0, 6, 22)
+	box.border_width_left = 6
+	_who.add_theme_stylebox_override("normal", box)
+
+## The choice of fighters. Everything else makes room, so you see who you pick; also opened from the room with your friends.
+func fighters() -> void:
+	var s := Skins.new()
+	main.visible = false
+	s.tree_exited.connect(func() -> void: if is_instance_valid(main): main.visible = true)
+	ui.add_child(s)
 
 ## The maker's name, big, in the corner of the main screen.
 func _credit_card() -> void:
@@ -255,7 +297,7 @@ func _credits() -> void:
 	add.call("GAME CREATED BY", 22, Color(1, 1, 1, 0.65))
 	add.call("TANGO", 104, Color.WHITE)
 	add.call("Made with Godot Engine 4.8", 20, Color(0.85, 0.88, 0.93), false)
-	add.call("Characters and dances: Microsoft Rocketbox (MIT)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Fighters: Tango, with bodies and dances from Microsoft Rocketbox (MIT)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Weapons: Tango Arms, Stein Indie, 3dmodelscc0, OpenGameArt (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Footsteps: Fantozzi, Corsica_S (CC0)   /   Online: Godot Iroh (MIT)", 20, Color(0.85, 0.88, 0.93), false)

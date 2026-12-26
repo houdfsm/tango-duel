@@ -9,6 +9,7 @@ const STRIDE := 30
 var act := {}                 # number -> Actor
 var versus := true            # against each other (alone or in two teams), not against bots
 var squads := false           # two teams
+var four := false             # 4 vs 4: bots take every place without a person
 var scores := {}              # side -> rounds won
 var level := {}               # gun game: number -> kills
 var _loaded := {}
@@ -26,27 +27,31 @@ var _age := 0.0               # how long this round has been running
 var _clock_t := 0.0
 var _wait_msg := 0.0
 var _shopped := {}            # seats that are done buying
+var _fast := false            # hurrying through the rest of a round you are already out of
+var _bench := {}              # 4 vs 4: bots whose place was taken by a person, kept for later
 
 func _ready() -> void:
 	_world()
 	mode = Net.room.mode
 	versus = Net.room.sides != Net.COOP and mode != Modes.SURVIVAL
 	squads = versus and Net.room.sides == Net.TEAMS
+	four = mode == Modes.SQUAD
 	var seats: Array = Net.roster.keys()
 	seats.sort()
 	for s: int in seats:
 		_add_person(s)
-	if not versus:
+	if four:
+		for id: int in _line_up(people()):
+			_add_net_bot(id - BOT)
+	elif not versus:
 		for i in (3 + seats.size() if mode == Modes.SURVIVAL else seats.size()):
 			_add_net_bot(i)
 	if squads:
 		scores = {0: 0, 1: 0}
 	for a: Actor in act.values():
 		for b: Actor in act.values():
-			if a.team != b.team:
-				a.foes.append(b)
-			elif a != b:
-				a.add_collision_exception_with(b)      # friends never block each other
+			if a.team != b.team: a.foes.append(b)
+			elif a != b: a.befriend(b)
 		scores[a.team] = 0
 		level[a.aid] = 0
 		_buf[a.aid] = []
@@ -54,17 +59,12 @@ func _ready() -> void:
 	player.foe = player.foes[0]
 	bot = player.foes[0]
 	_open_purse(player)
-	if Net.host and mode == Modes.DUEL:
-		for b in bots: _open_purse(b)
-	for a: Actor in act.values():
-		if not a.remote:
-			a.died.connect(_on_died)
-		if a.brain:
-			for f in a.foes.slice(1):
-				a.brain.listen(f)
+	player.hurt.connect(_on_hit)
+	player.died.connect(_on_died)
+	for b in bots: _wake(b)
 	for i in arena.pickups.size():
 		arena.pickups[i].idx = i
-		arena.pickups[i].fighters = act.values().filter(func(a: Actor) -> bool: return not a.remote)
+	_tell_pickups()
 	if Game.args.has("auto"):
 		player.control = false
 		brain2 = _brain(player, player.foe, Game.DIFFS[int(Game.args.get("diff2", "2"))])
@@ -72,7 +72,7 @@ func _ready() -> void:
 			brain2.listen(f)
 	_on_settings()
 	_screen()
-	hud.announce("GET READY", "WAITING FOR EVERYONE TO LOAD", Hud.W, 60.0)
+	hud.announce("GET READY", "" if Net.solo else "WAITING FOR EVERYONE TO LOAD", Hud.W, 60.0)
 	await _warm_up()
 	if Game.args.has("block"):     # test hooks: a computer that hangs or loads slowly
 		OS.delay_msec(int(float(Game.args.block) * 1000.0))
@@ -107,7 +107,7 @@ func _enough() -> bool:
 	var sides := {}
 	for a: Actor in people():
 		if _loaded.has(a.aid): sides[a.team] = true
-	return sides.size() >= (2 if versus else 1)
+	return sides.size() >= (2 if versus and not four else 1)
 
 func _say_waiting() -> void:
 	_wait_msg -= 1.0 / 60.0
@@ -120,7 +120,7 @@ func _add_person(s: int) -> void:
 	var mine := s == Net.me
 	var a: Actor = Player.new() if mine else Actor.new()
 	var team: int = Net.roster[s].team if squads else (s if versus else 0)
-	var look: String = "swat" if not versus or team % 2 == 0 else "soldier"
+	var look := Fighter.known(Net.roster[s].wear)
 	if mine:
 		player = a
 		player.look = look
@@ -134,6 +134,7 @@ func _add_person(s: int) -> void:
 	a.display = Net.roster[s].name
 	var f := Fighter.new(a, look)
 	f.first_person = mine
+	a.set_meta("look", look)
 	add_child(f)
 	if mine:
 		f.set_ghost(true)
@@ -145,8 +146,16 @@ func _add_person(s: int) -> void:
 func _add_late(s: int) -> void:
 	_add_person(s)
 	var a: Actor = act[s]
-	level[s] = 0
-	_buf[s] = []
+	_introduce(a)
+	_park(a)
+	_on_settings()
+	_update_score()
+	hud.kill(a.display + " JOINED THE GAME", Hud.W)
+
+## A newcomer gets to know everybody else, and the other way round.
+func _introduce(a: Actor) -> void:
+	level[a.aid] = 0
+	_buf[a.aid] = []
 	if not scores.has(a.team): scores[a.team] = 0
 	for b: Actor in act.values():
 		if b == a:
@@ -157,28 +166,137 @@ func _add_late(s: int) -> void:
 			if b.brain: b.brain.listen(a)
 			if b == player and brain2: brain2.listen(a)
 		else:
-			a.add_collision_exception_with(b)
-			b.add_collision_exception_with(a)
+			a.befriend(b)
+			b.befriend(a)
 	player.mates.append(a)
-	_park(a)
-	_on_settings()
-	_update_score()
-	hud.kill(a.display + " JOINED THE GAME", Hud.W)
 
+## Bots wear the skins of the other team and carry their names; in survival they are ordinary soldiers.
+## In 4 vs 4 a bot's number says who it is: 10-13 are the moggers, 14-17 the brainrots.
 func _add_net_bot(i: int) -> void:
 	var b := Actor.new()
 	b.display = "BOT %d" % (i + 1)
 	b.team = 1
+	var look := "soldier"
+	if mode != Modes.SURVIVAL:
+		var side: int = i / Net.SIDE if four else 1 - Fighter.team_of(Net.roster[0].wear)
+		look = Fighter.unused(side)[i % Net.SIDE]
+		b.display = Fighter.name_of(look) + ("" if i < Net.SIDE or four else " 2")
+		if four: b.team = side
 	b.aid = BOT + i
-	b.tint = Hud.RED
+	b.tint = Hud.BLUE if b.team == player.team else Hud.RED
 	b.remote = not Net.host
+	b.set_meta("look", look)
 	add_child(b)
-	add_child(Fighter.new(b, "soldier"))
+	add_child(Fighter.new(b, look))
 	b.set_meta("free", true)
 	act[b.aid] = b
 	bots.append(b)
-	if Net.host:
-		b.brain = _brain(b, act[0], Game.diff())
+
+## The host's bots start to think as soon as they know whom to fight.
+func _wake(b: Actor) -> void:
+	if b.remote:
+		return
+	b.brain = _brain(b, b.foes[0], Game.diff())
+	for f in b.foes.slice(1): b.brain.listen(f)
+	b.died.connect(_on_died)
+	if mode in [Modes.DUEL, Modes.SQUAD]: _open_purse(b)
+
+func _tell_pickups() -> void:
+	for p: Pickup in arena.pickups:
+		p.fighters = act.values().filter(func(a: Actor) -> bool: return not a.remote)
+
+# --- 4 vs 4: filling the teams --------------------------------------------------------
+
+## The bots that are needed next to these people: characters nobody plays, until both teams are four.
+func _line_up(who: Array) -> Array:
+	var ids := []
+	for t in 2:
+		var n: int = Net.SIDE
+		var used := []
+		for a: Actor in who:
+			if a.team == t:
+				n -= 1
+				used.append(a.get_meta("look"))
+		var all := Fighter.unused(t)
+		for look: String in Fighter.unused(t, used).slice(0, maxi(0, n)):
+			ids.append(BOT + t * Net.SIDE + all.find(look))
+	return ids
+
+## Exactly these bots play from now on.
+func _fill(ids: Array) -> void:
+	var changed := false
+	for b in bots.duplicate():
+		if b.aid not in ids:
+			_drop(b)
+			_bench[b.aid] = b
+			bots.erase(b)
+			changed = true
+	for id: int in ids:
+		if act.has(id):
+			continue
+		changed = true
+		if _bench.has(id):
+			var b: Actor = _bench[id]
+			_bench.erase(id)
+			b.remove_meta("left")
+			b.foes.clear()
+			act[id] = b
+			bots.append(b)
+			_introduce(b)
+			if b.brain:
+				for f in b.foes: b.brain.listen(f)
+			if Net.host and mode in [Modes.DUEL, Modes.SQUAD]: _open_purse(b)
+		else:
+			_add_net_bot(id - BOT)
+			var b: Actor = act[id]
+			_introduce(b)
+			_wake(b)
+			if b.brain:
+				b.brain.map_rid = get_world_3d().navigation_map
+				b.brain.spots = arena.spots
+		_park(act[id])
+	if changed:
+		_tell_pickups()
+		_on_settings()
+
+## Somebody left or finished loading while the others are still buying: the teams are made up again at once.
+func _patch_teams() -> void:
+	var who := _ready_people()
+	var ids := _line_up(who)
+	var fresh := ids.filter(func(id: int) -> bool: return not act.has(id)) + who.filter(func(a: Actor) -> bool: return a.dead).map(func(a: Actor) -> int: return a.aid)
+	_fill(ids)
+	var spots := {}
+	for id: int in fresh:
+		var a: Actor = act[id]
+		for p: Vector3 in _places(10, [], arena.spawns[(round_i + a.team) % 2].origin):
+			spots[id] = _place(a, p, Vector3.ZERO)
+			if act.values().all(func(f: Actor) -> bool: return f.dead or f.global_position.distance_to(p) > 1.3): break
+	Net.cast("patch", [ids, spots, shop_left])
+
+func _on_patch(ids: Array, spots: Dictionary, left: float) -> void:
+	_fill(ids)
+	for id: int in spots:
+		if not act.has(id):
+			continue
+		var a: Actor = act[id]
+		_put(a, spots[id])
+		a.frozen = true
+		if a.brain:
+			purses[a].auto_buy(a)
+			_hand(a, purses[a].best())
+			a.brain.new_round()
+		if a == player: _start_buying(clampf(left, 0.0, 60.0))
+	_count_ready()
+
+## Out of this match: nobody aims at them, counts them or waits for them any more.
+func _drop(a: Actor) -> void:
+	_park(a)
+	a.set_meta("left", true)
+	act.erase(a.aid)
+	purses.erase(a)
+	for o: Actor in act.values():
+		o.foes.erase(a)
+	player.mates.erase(a)
 
 func _everyone() -> Array:
 	return act.values()
@@ -209,6 +327,8 @@ func _update_score() -> void:
 		score = [scores.get(player.team, 0), best]
 
 func labels() -> Array:
+	if four:
+		return [Fighter.TEAMS[player.team], Fighter.TEAMS[1 - player.team]]
 	if not versus:
 		return ["YOU" if mode == Modes.GUN_GAME else "TEAM", "BOTS"]
 	if squads and mode != Modes.GUN_GAME:
@@ -218,9 +338,11 @@ func labels() -> Array:
 	return ["YOU", "BEST"]
 
 func subtitle() -> String:
+	if Net.solo: return super.subtitle()
 	return "ONLINE  /  %s  /  %s" % [Modes.LIST[mode].name, Arena.MAPS[Game.cfg.map].name]
 
 func board() -> Array:
+	if four: return []        # their faces are at the top
 	var ps := people()
 	if squads:
 		ps.sort_custom(func(a: Actor, b: Actor) -> bool: return a.team == player.team and b.team != player.team)
@@ -274,6 +396,7 @@ func _ready_people() -> Array:
 
 func _start_places() -> Dictionary:
 	var r := {}
+	if four: _fill(_line_up(_ready_people()))      # somebody left, came, or is still loading
 	if versus and not squads:
 		var ps := _ready_people()
 		var spots: Array = [arena.spawns[round_i % 2].origin, arena.spawns[1 - round_i % 2].origin] if ps.size() == 2 else _places(ps.size(), [])
@@ -286,7 +409,8 @@ func _start_places() -> Dictionary:
 				break
 			var group: Array = _ready_people() if side == 0 else bots
 			if squads:
-				group = _ready_people().filter(func(a: Actor) -> bool: return a.team == side)
+				group = (_ready_people() + bots).filter(func(a: Actor) -> bool: return a.team == side)
+				group.shuffle()
 			var base: Vector3 = arena.spawns[(round_i + side) % 2].origin
 			var spots := _places(group.size(), [], base)
 			for i in group.size():
@@ -316,7 +440,7 @@ func _put(a: Actor, p: Array) -> void:
 # --- the host runs the game ------------------------------------------------------------------
 
 func _play() -> void:
-	while round_i < int(Game.args.get("rounds", str(rounds()))):
+	while round_i < int(Game.args.get("rounds", str(rounds()))) and not (four and scores.values().max() >= Modes.FIRST_TO):
 		while not _enough():          # the other side is still loading
 			await get_tree().physics_frame
 			_say_waiting()
@@ -338,7 +462,7 @@ func _play() -> void:
 			if ri >= 0:
 				Net.cast("count", ["", "", n])
 			else:
-				Net.cast("count", [str(n), "FINAL ROUND" if round_i == rounds() else "ROUND %d OF %d" % [round_i, rounds()], n])
+				Net.cast("count", [str(n), _round_name(), n])
 			await _wait(0.85 if ri < 0 else 1.1)
 		Net.cast("go", [ROUND_TIME])
 		_check_round("")
@@ -347,22 +471,34 @@ func _play() -> void:
 		await _wait(3.8)
 	Net.cast("finish", [_leader()])
 
-## Everybody buys at the same time. It goes on as soon as all are ready.
+func _round_name() -> String:
+	if four:
+		return "MATCH POINT" if scores.values().max() == Modes.FIRST_TO - 1 else "ROUND %d   /   FIRST TO %d" % [round_i, Modes.FIRST_TO]
+	return "FINAL ROUND" if round_i == rounds() else "ROUND %d OF %d" % [round_i, rounds()]
+
+## Everybody buys at the same time. The fight begins as soon as all are ready.
 func _buy_time() -> void:
 	if not shops():
 		return
-	_shopped.clear()
 	Net.cast("shop", [Purse.SHOP_TIME])
-	var until := Time.get_ticks_msec() + int(Purse.SHOP_TIME * 1000.0) + 500
-	while Time.get_ticks_msec() < until and _ready_people().any(func(a: Actor) -> bool: return not a.dead and not _shopped.has(a.aid)):
+	var t := Purse.SHOP_TIME + 0.5
+	while t > 0.0 and _ready_people().any(func(a: Actor) -> bool: return not a.dead and not _shopped.has(a.aid)):
 		await get_tree().physics_frame
+		if not get_tree().paused: t -= get_physics_process_delta_time()
 	Net.cast("shut", [])
 
-func _say_ready() -> void:
-	if Net.host: Net.cast("ready", [Net.me])
+## Ready, or not any more: opening the shop again takes it back.
+func _set_ready(on: bool) -> void:
+	super._set_ready(on)
+	if Net.host:
+		Net.cast("ready", [Net.me, on])
 	else:
-		Net.tell("ready", [Net.me])
-		on_event("ready", [Net.me])
+		Net.tell("ready", [Net.me, on])
+		on_event("ready", [Net.me, on])
+
+func _count_ready() -> void:
+	ready_note = "" if Net.solo else "%d / %d READY" % [_shopped.size(), people().filter(func(f: Actor) -> bool: return not f.dead).size()]
+	if shop: shop.note = ready_note
 
 func _leader() -> int:
 	var best := -1
@@ -401,8 +537,8 @@ func _time_up() -> void:
 		Net.cast("over", [side, "TIME UP", scores])
 		return
 	var sum := {}
-	for a: Actor in act.values():
-		if not a.dead: sum[a.team] = sum.get(a.team, 0.0) + a.hp + a.shield
+	for a: Actor in act.values():      # in teams, first of all who has more people left
+		if not a.dead: sum[a.team] = sum.get(a.team, 0.0) + a.hp + a.shield + (1000.0 if squads else 0.0)
 	var best := -1
 	var top := -1.0
 	for s: int in sum:
@@ -516,6 +652,34 @@ func _nearest_foe(b: Actor) -> Actor:
 			best = f
 	return best
 
+## The bots of 4 vs 4 do not wait for each other: some stay close to a person of their team, most go to meet the other side.
+func _charge() -> void:
+	for b in bots:
+		if b.brain == null or b.dead:
+			continue
+		var pals := people().filter(func(a: Actor) -> bool: return a.team == b.team and not a.dead)
+		b.brain.pal = pals.pick_random() if not pals.is_empty() and randf() < 0.5 else null
+		if randf() < (0.3 if b.brain.pal else 0.8):
+			b.brain.push(arena.spawns[(round_i + 1 - b.team) % 2].origin)
+
+## While you watch the others: how to see somebody else, and alone against bots also how to make it quicker.
+func watch_hint() -> String:
+	if not squads or not live: return ""
+	var more := squad(player.team).filter(func(a: Actor) -> bool: return not a.dead).size() > 1
+	var l := PackedStringArray()
+	if more: l.append("%s   NEXT PLAYER" % Game.key_label("fire"))
+	if Net.solo: l.append("HOLD %s   FASTER" % Game.key_label("jump"))
+	return "          ".join(l)
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if not Net.solo:
+		return
+	var fast := live and player.dead and player.watching != null and _pause == null and Input.is_action_pressed("jump")
+	if fast != _fast:
+		_fast = fast
+		if live: Engine.time_scale = _rate() * (3.0 if fast else 1.0)
+
 func _pick_targets() -> void:
 	for a: Actor in act.values():
 		var br: Brain = a.brain if a != player else brain2
@@ -557,21 +721,17 @@ func on_event(ev: String, a: Array) -> void:
 		"round": _on_round(a[0], a[1], a[2], a[3])
 		"shop":
 			_shopped.clear()
+			hud.big_t = 0.0
+			_count_ready()
 			_bots_buy()
-			_open_shop(clampf(a[0], 0.0, 60.0))
-			if shop:
-				shop.done.connect(_say_ready)
-				shop.note = "0 / %d READY" % people().size()
-			else:
-				_say_ready()
-				hud.announce("BUYING TIME", "THE OTHERS ARE CHOOSING THEIR WEAPONS", Hud.W, a[0])
-		"shut":
-			if shop: shop.close()
+			_start_buying(clampf(a[0], 0.0, 60.0))
+			if player.dead: hud.announce("BUYING TIME", "THE OTHERS ARE CHOOSING THEIR WEAPONS", Hud.W, 4.0)
+		"shut": _stop_buying()
+		"patch": _on_patch(a[0], a[1], a[2])
 		"ready":
-			_shopped[a[0]] = true
-			var n := "%d / %d READY" % [_shopped.size(), people().filter(func(f: Actor) -> bool: return not f.dead).size()]
-			if shop: shop.note = n
-			else: hud.announce("BUYING TIME", n, Hud.W, Purse.SHOP_TIME)
+			if a[1]: _shopped[a[0]] = true
+			else: _shopped.erase(a[0])
+			_count_ready()
 		"count":
 			if rule.has("name"):
 				hud.announce(_rule_text()[0], _rule_text()[1], Color("c77dff"), 1.2)
@@ -586,6 +746,7 @@ func on_event(ev: String, a: Array) -> void:
 				f.frozen = false
 			if not player.control and _pause == null and not Game.args.has("auto"):
 				_take_controls()
+			if four: _charge()
 			hud.announce("FIGHT!", "", Hud.ORG, 0.8)
 			Sfx.play("go", -4.0)
 		"over": _on_over(a[0], a[1], a[2])
@@ -603,22 +764,19 @@ func on_event(ev: String, a: Array) -> void:
 			points += 100
 			_share_points()
 		"cleared":
-			_pay(player, Purse.WIN / 3 + a[0] * 150)
+			_pay(player, Purse.WAVE + a[0] * 150)
 			hud.announce("WAVE %d CLEARED" % a[0], "+%d POINTS   /   TIME FOR A DANCE?  PRESS %s" % [a[0] * 250, Game.key_label("dance")], Hud.GRN, 3.4)
 			Sfx.play("win", -8.0)
 			if not player.dead:
 				player.hp = minf(player.max_hp, player.hp + 50.0)
-				for k: String in Actor.MAX_ITEMS:
-					player.items[k] = mini(Actor.MAX_ITEMS[k], player.items[k] + 1)
-				for i in player.ammo.size():
-					player.ammo[i].res = Weapons.LIST[i].res
+				_refill(player)
 		"wasted":
 			live = false
 			hud.announce("WASTED", "YOUR TEAM REACHED WAVE %d" % a[0], Hud.RED, 3.0)
 			Sfx.play("lose", -8.0)
 		"hurt": _on_hurt(a)
 		"died": _on_net_died(a)
-		"shot", "swing", "rocket", "nade", "boom", "wall": _on_action(ev, a)
+		"shot", "swing", "rocket", "nade", "boom", "zap", "wall": _on_action(ev, a)
 		"absorb":
 			if _walls.has(a[0]) and is_instance_valid(_walls[a[0]]):
 				_walls[a[0]].absorb(a[1], true)
@@ -633,10 +791,11 @@ func on_event(ev: String, a: Array) -> void:
 		"stats":
 			if act.has(a[0]) and act[a[0]].remote:
 				var k: int = act[a[0]].stats.kills
-				act[a[0]].stats = {shots = int(a[1]), hits = int(a[2]), heads = int(a[3]), dmg = float(a[4]), kills = k}
+				act[a[0]].stats = {shots = int(a[1]), hits = int(a[2]), heads = int(a[3]), dmg = float(a[4]), kills = k, deaths = act[a[0]].stats.deaths}
 
 func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 	_started = true
+	if four: _fill(places.keys().filter(func(id: int) -> bool: return id >= BOT))
 	round_i = i
 	live = false
 	time_left = ROUND_TIME if mode != Modes.GUN_GAME else 600.0
@@ -649,12 +808,13 @@ func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 	for c in Fx.root.get_children():
 		if c is Projectile or c is Grenade:
 			c.queue_free()
-	for f: Actor in purses:
-		if f.dead: purses[f].drop_guns()
+	shop_left = 0.0
+	for f: Actor in purses: purses[f].pack(f)
 	_net_rule()
 	for id: int in places:
 		if act.has(id):
 			_put(act[id], places[id])
+	for f: Actor in purses: purses[f].unpack(f)
 	for a: Actor in act.values():
 		if not places.has(a.aid):
 			_park(a)
@@ -681,7 +841,8 @@ func _on_loaded(s: int) -> void:
 		return
 	_park(act[s])
 	await _wait(1.2)
-	if live and act.has(s) and act[s].dead and (mode in [Modes.GUN_GAME, Modes.SURVIVAL] or _age < 20.0):
+	if four and buying and act.has(s): _patch_teams()
+	if live and act.has(s) and act[s].dead and not four and (mode in [Modes.GUN_GAME, Modes.SURVIVAL] or _age < 20.0):
 		_respawn_net(act[s])
 
 func _on_sync(a: Array) -> void:
@@ -699,6 +860,7 @@ func _on_sync(a: Array) -> void:
 	wave = a[7]
 	points = a[8]
 	kills = a[9]
+	if four: _fill(a[10].keys().filter(func(id: int) -> bool: return id >= BOT))
 	_net_rule()
 	if not player.can_use(player.cur): _hand(player, player.allowed[0])
 	for id: int in a[10]:
@@ -732,7 +894,7 @@ func _net_rule() -> void:
 			a.dmg_mult *= float(Game.diff().dmg)
 		a.max_hp = rule.get("bot_hp", 100.0) if is_star else 100.0
 		a.resize(rule.get("bot_size", 1.0) if is_star else 1.0, rule.get("head", 1.0))
-	Engine.time_scale = float(Game.args.get("speed", "1")) * _pace
+	Engine.time_scale = _rate()
 
 func _rule_text() -> Array:
 	if rule.has("bot_size"):
@@ -750,7 +912,7 @@ func _on_spawn(id: int, p: Array, kind: String) -> void:
 	_put(a, p)
 	a.frozen = false
 	if kind != "":
-		a.items = {medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" else 0}
+		a.items = {medkit = 0, barrier = 0, grenade = 1 if wave > 2 and kind == "grunt" and randf() < 0.5 else 0, stun = 0}
 		a.dmg_mult = Game.diff().dmg * KINDS[kind].dmg
 		a.speed_k = Game.diff().speed * KINDS[kind].speed
 		Fx.burst("blue", a.global_position + Vector3.UP)
@@ -796,21 +958,22 @@ func _on_levels(lv: Dictionary, who: int, d: int) -> void:
 
 func _on_over(side: int, how: String, sc: Dictionary) -> void:
 	live = false
+	shop_left = 0.0
+	if shop: shop.close()
 	scores = sc
 	_update_score()
-	_send_stats()
+	_send_stats(four)
 	var mine := side == player.team
 	history.append(2 if side < 0 else (0 if mine else 1))
-	if mode == Modes.DUEL:
-		for f: Actor in purses: purses[f].round_over(f.team == side, side < 0)
+	for f: Actor in purses: purses[f].round_over(f.team == side, side < 0)
 	if Game.args.has("auto"):
-		print("ROUND %d side=%d how=%s scores=%s" % [round_i, side, how, scores])
+		print("ROUND %d side=%d how=%s scores=%s t=%.0f" % [round_i, side, how, scores, _age])
 	else:
 		Engine.time_scale = 0.35
-		create_tween().set_ignore_time_scale(true).tween_property(Engine, "time_scale", _pace, 0.9).set_delay(0.35)
-	var who: String = "YOUR TEAM" if mine and (squads or not versus) else ("YOU" if mine else ("THE BOTS" if not versus else "THE OTHER TEAM" if squads else (act[side].display if act.has(side) else "NOBODY")))
+		create_tween().set_ignore_time_scale(true).tween_property(Engine, "time_scale", _rate(), 0.9).set_delay(0.35)
+	var who: String = Fighter.TEAMS[side] if four and side >= 0 else "YOUR TEAM" if mine and (squads or not versus) else ("YOU" if mine else ("THE BOTS" if not versus else "THE OTHER TEAM" if squads else (act[side].display if act.has(side) else "NOBODY")))
 	var gg := mode == Modes.GUN_GAME
-	hud.announce("DRAW" if side < 0 else ("%s WIN%s" % [who, "" if who in ["YOU", "THE BOTS"] else "S"] + (" THE ROUND" if not gg else "")), how if gg or how == "TIME UP" else "%d  -  %d" % score, Hud.W if side < 0 else (Hud.BLUE if mine else Hud.RED), 2.8)
+	hud.announce("DRAW" if side < 0 else ("%s WIN%s" % [who, "" if who in ["YOU", "THE BOTS", "MOGGERS"] else "S"] + (" THE ROUND" if not gg else "")), how if gg or how == "TIME UP" else "%d  -  %d" % score, Hud.W if side < 0 else (Hud.BLUE if mine else Hud.RED), 2.8)
 	Sfx.play("beep" if side < 0 else ("win" if mine else "lose"), -8.0)
 	await _wait(1.0)
 	if not live:
@@ -859,17 +1022,21 @@ func _fall(a: Array) -> void:
 	var v: Actor = act[a[0]]
 	var killer: Actor = act.get(a[2])
 	var head: bool = a[4]
-	v.body.die(a[5])
+	var force := Weapons.punch(a[3], head)
+	v.body.die((a[5] as Vector3).limit_length(1.0) * force[0], head, force[1])
 	var self_k := killer == null or killer == v
 	var col := Hud.RED if v.team == player.team else Hud.BLUE
+	if self_k: v.stats.deaths += 1
 	if self_k:
 		hud.kill("%s  X  %s" % [v.display, a[3]], col)
 	else:
 		killer.stats.kills += 1
+		v.stats.deaths += 1
 		if v.team != killer.team:
 			_pay(killer, KINDS[v.get_meta("kind", "grunt")].pts if mode == Modes.SURVIVAL else Purse.KILL)
 		hud.kill("%s   [%s]   %s%s" % [killer.display, a[3], v.display, "  (HEADSHOT)" if head else ""], col)
 	if v == player:
+		if shop: shop.close()
 		player.foe = killer if killer else player.foe
 	elif v.aid < BOT or killer == player:
 		var jokes: Array = Modes.JOKES_HEAD if head else Modes.JOKES
@@ -961,6 +1128,7 @@ func _on_action(ev: String, a: Array) -> void:
 			Sfx.play_at("pin", a[1], -4.0)
 			var g := Grenade.new()
 			g.thrower = f
+			if a[3]: g.kind = "stun"
 			Fx.root.add_child(g)
 			g.global_position = a[1]
 			g.reset_physics_interpolation()
@@ -970,6 +1138,10 @@ func _on_action(ev: String, a: Array) -> void:
 				if (c is Projectile and c.owner_actor == f or c is Grenade and c.thrower == f and c.fuse < 0.5) and c.global_position.distance_to(a[1]) < 9.0:
 					c.queue_free()
 			Fx.boom(a[1])
+		"zap":
+			for c in Fx.root.get_children():
+				if c is Grenade and c.kind == "stun" and c.thrower == f and c.fuse < 0.5: c.queue_free()
+			Projectile.zap(a[1], f, true)
 		"wall":
 			var b := Barrier.new()
 			b.wid = a[3]
@@ -1007,7 +1179,7 @@ func _send_state() -> void:
 		s.put_half(a.pitch)
 		for k in 3: s.put_half(clampf(a.velocity[k], -90.0, 90.0))
 		var f := 0
-		for b: bool in [a.is_on_floor(), a.want_walk, a.ads, a.reload_t > 0.0, false, a.use_t > 0.0 and a.use_kind == "medkit", a.slide_t > 0.12, a.alert or a == player and Input.is_action_pressed("fire")]:
+		for b: bool in [a.is_on_floor(), a.want_walk, a.ads, a.reload_t > 0.0, a.stun_t > 0.0, a.use_t > 0.0 and a.use_kind == "medkit", a.slide_t > 0.12, a.alert or a == player and Input.is_action_pressed("fire")]:
 			f = f << 1 | int(b)
 		s.put_u8(f)
 		s.put_u8(roundi(a.crouch_f * 15.0) << 4 | (a.dancing + 1))
@@ -1082,6 +1254,7 @@ func _move_remote(a: Actor) -> void:
 	a.want_walk = q.f & 64 != 0
 	a.ads = q.f & 32 != 0
 	a.alert = q.f & 1 != 0
+	a.stun_t = 1.0 if q.f & 8 else 0.0
 	var sl: bool = q.f & 2 != 0
 	if sl and a.slide_f == 0.0:
 		Sfx.play_at("slide%d" % (randi() % 2), p, -5.0)
@@ -1121,14 +1294,18 @@ func _move_remote(a: Actor) -> void:
 		else:
 			a.stop_dance()
 
-func _send_stats() -> void:
-	var s: Dictionary = player.stats
-	Net.tell("stats", [player.aid, s.shots, s.hits, s.heads, s.dmg])
+## `all`: also the ones of the host's bots, which only matter at the end of a round.
+func _send_stats(all := false) -> void:
+	for a: Actor in act.values():
+		if not a.remote and (a == player or all):
+			var s: Dictionary = a.stats
+			Net.tell("stats", [a.aid, s.shots, s.hits, s.heads, s.dmg])
 
 func _physics_process(delta: float) -> void:
 	_tick += 1
 	if over or Net.game != self:
 		return
+	_shop_tick(delta)
 	for a: Actor in act.values():
 		if a.remote: _move_remote(a)
 	if _tick % (2 if act.size() <= 5 else 3) == 0:
@@ -1158,10 +1335,10 @@ func _physics_process(delta: float) -> void:
 	if rule.has("potato"):
 		_potato_t -= delta
 		if _potato_t <= 0.0:
-			_potato_t = 2.0
+			_potato_t = 3.0
 			for a: Actor in act.values():
 				if not a.remote:
-					a.items.grenade = mini(3, a.items.grenade + 1)
+					a.items.grenade = mini(Actor.MAX_ITEMS.grenade, a.items.grenade + 1)
 					if a.brain: a.brain.nade_t = minf(a.brain.nade_t, 1.0)
 	if _style_t > 0.0:
 		_style_t -= delta
@@ -1185,27 +1362,28 @@ func _roster_changed() -> void:
 		if Net.roster.has(a.aid) or a == player:
 			continue
 		hud.kill(a.display + " LEFT THE GAME", Hud.W)
-		_park(a)
-		a.set_meta("left", true)
-		act.erase(a.aid)
+		_drop(a)
 		_loaded.erase(a.aid)
+		_shopped.erase(a.aid)
 		if versus and not squads:
 			scores.erase(a.team)
-		for o: Actor in act.values():
-			o.foes.erase(a)
-		player.mates.erase(a)
 	_update_score()
 	if not Net.host or over:
 		return
 	var sides := {}
 	for a: Actor in people(): sides[a.team] = true
-	if versus and sides.size() < 2:
+	if four and buying: _patch_teams()
+	if versus and sides.size() < 2 and not four:
 		Net.notice = "THE OTHER TEAM LEFT." if squads and people().size() > 1 else "EVERYONE ELSE LEFT."
 		Net.to_lobby()
 	else:
 		_check_round("")
 
 func _open_pause() -> void:
+	if Net.solo:        # nobody else is here: the game really stops
+		get_tree().paused = true
+		_pause_panel([["RESTART MATCH", Net.start], ["QUIT TO MENU", func() -> void: Net.leave()]])
+		return
 	player.control = false
 	for k in ["want_walk", "want_crouch", "want_jump", "ads"]: player.set(k, false)
 	player.wish = Vector3.ZERO
@@ -1226,6 +1404,9 @@ func _take_controls() -> void:
 func _notification(what: int) -> void:
 	if player == null or over or _pause or Game.args.has("auto") or Game.args.has("nosave"):
 		return
+	if Net.solo:
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud: _open_pause()
+		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		player.control = false
 		player.wish = Vector3.ZERO
@@ -1236,6 +1417,7 @@ func _notification(what: int) -> void:
 func _end_screen(side: int) -> void:
 	over = true
 	live = false
+	shop_left = 0.0
 	if shop: shop.close()
 	if _pause:
 		_pause.queue_free()
@@ -1270,29 +1452,32 @@ func _end_screen(side: int) -> void:
 		add.call("NEW RECORD!" if record else "Your best: wave %d" % Game.cfg.best_wave, 22, Hud.ORG if record else Color(1, 1, 1, 0.6))
 	else:
 		add.call("DRAW" if side < 0 else ("VICTORY" if win else "DEFEAT"), 78, Hud.W if side < 0 else (Hud.BLUE if win else Hud.RED))
-		var who: String = ("YOUR TEAM WINS" if win else "THE OTHER TEAM WINS") if squads and side >= 0 else act[side].display + " WINS" if versus and act.has(side) else ("%d  -  %d" % score if not versus else "")
+		var who: String = "%s WIN%s   %d  -  %d" % [Fighter.TEAMS[side], "S" if side else "", scores[side], scores[1 - side]] if four and side >= 0 else ("YOUR TEAM WINS" if win else "THE OTHER TEAM WINS") if squads and side >= 0 else act[side].display + " WINS" if versus and act.has(side) else ("%d  -  %d" % score if not versus else "")
 		if who != "": add.call(who, 34, Hud.W)
-	add.call("%s   /   %s" % [Modes.LIST[mode].name.capitalize(), Arena.MAPS[Game.cfg.map].name.capitalize()], 18, Color(1, 1, 1, 0.6), false)
+	add.call("%s   /   %s" % [Modes.title(mode), Arena.MAPS[Game.cfg.map].name.capitalize()] + ("   /   " + Game.diff().name.capitalize() if Net.solo else ""), 18, Color(1, 1, 1, 0.6), false)
 	var g := GridContainer.new()
 	g.columns = 5
 	g.add_theme_constant_override("h_separation", 22)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var rows: Array = [["", "Kills", "Damage", "Accuracy", "Level" if mode == Modes.GUN_GAME else "Rounds" if versus and not squads else "Heads"]]
-	var ps := people()
-	ps.sort_custom(func(a: Actor, b: Actor) -> bool: return _value(a) > _value(b))
+	var ps := act.values() if four else people()
+	ps.sort_custom(func(a: Actor, b: Actor) -> bool: return a.team == player.team if four and a.team != b.team else _value(a) > _value(b))
 	for a: Actor in ps:
 		var s: Dictionary = a.stats
 		rows.append([a.display, s.kills, roundi(s.dmg), "%d%%" % roundi(100.0 * s.hits / maxi(1, s.shots)), _value(a) if mode == Modes.GUN_GAME or (versus and not squads) else s.heads, a.tint])
 	for r: Array in rows:
 		for i in 5:
-			var l := UI.label(str(r[i]), 20, r[5] if r.size() > 5 and i == 0 else Color(0.75, 0.8, 0.86) if r.size() < 6 else Color.WHITE, r.size() > 5)
+			var l := UI.label(str(r[i]), 18 if four else 20, r[5] if r.size() > 5 and i == 0 else Color(0.75, 0.8, 0.86) if r.size() < 6 else Color.WHITE, r.size() > 5)
 			l.custom_minimum_size.x = 130 if i == 0 else 66
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if i == 0 else HORIZONTAL_ALIGNMENT_CENTER
 			g.add_child(l)
 	v.add_child(g)
 	v.add_child(HSeparator.new())
 	add.call(Game.CREDIT, 22, UI.ACC)
-	if Net.host:
+	if Net.solo:
+		v.add_child(UI.button("REMATCH", Net.start, true))
+		v.add_child(UI.button("MAIN MENU", func() -> void: Net.leave()))
+	elif Net.host:
 		v.add_child(UI.button("PLAY AGAIN", func() -> void:
 			if Net.can_start(): Net.start()
 			else: Net.to_lobby(), true))
@@ -1311,10 +1496,10 @@ func _end_screen(side: int) -> void:
 ## Winners dance in front, everyone else claps.
 func _net_party(side: int) -> void:
 	var at: Transform3D = arena.spawns[0]
-	var stars: Array = act.values().filter(func(a: Actor) -> bool: return a.team == side and (a.aid < BOT or a.aid == BOT))
-	var rest: Array = people().filter(func(a: Actor) -> bool: return a not in stars)
+	var stars: Array = act.values().filter(func(a: Actor) -> bool: return a.team == side and (a.aid < BOT or a.aid == BOT or four))
+	var rest: Array = (act.values() if four else people()).filter(func(a: Actor) -> bool: return a not in stars)
 	for b in bots:
-		if b not in stars: _park(b)
+		if b not in stars + rest: _park(b)
 	player.control = false
 	if brain2: brain2.set_physics_process(false)
 	var i := 0
@@ -1329,6 +1514,7 @@ func _net_party(side: int) -> void:
 		a.body.first_person = false
 		a.body.revive()
 		a.dance(randi() % 5 if a in stars else 6)
+		if i > 0: a.body.lights_off()      # one disco light is enough for everybody
 		i += 1
 	_show_cam = Camera3D.new()
 	_show_cam.fov = 48.0

@@ -1,11 +1,13 @@
 class_name Armory extends Control
 ## The weapon screen. From the main menu: look at every gun, choose its sight and your favourite.
-## Before a round (with a purse): spend your money.
+## Before a round and in its first seconds (with a purse): buy and sell, as often as you like.
 
 signal done
 var purse: Purse
 var who: Actor
-var left := 0.0               # seconds of buying time
+var left := 0.0               # seconds the shop stays open; the match counts them
+var late := false             # the fight already runs behind the screen
+var is_ready := false         # closed with READY, not just put away
 var note := ""                # online: how many are ready
 var _sel := 0
 var _cards: Array[Button] = []
@@ -17,7 +19,8 @@ var _bars := {}
 var _kill: Label
 var _sights: HBoxContainer
 var _act: Button
-var _gear: Array[Button] = []
+var _gear: Array = []          # [how many, buy, sell]
+var _again: Button
 var _ready_b: Button
 var _view: SubViewport
 var _pivot: Node3D
@@ -29,10 +32,11 @@ var _hold := 0.0
 var _over := false
 static var _pics := {}
 
-func _init(p: Purse = null, a: Actor = null, secs := 0.0) -> void:
+func _init(p: Purse = null, a: Actor = null, secs := 0.0, running := false) -> void:
 	purse = p
 	who = a
 	left = secs
+	late = running
 
 static func release() -> void:
 	_pics.clear()
@@ -48,9 +52,8 @@ func _optics() -> Dictionary:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if purse: purse.fresh.clear()
 	var bg := ColorRect.new()
-	bg.color = Color(0.015, 0.02, 0.03, 0.9 if purse else 0.96)
+	bg.color = Color(0.015, 0.02, 0.03, 0.62 if late else (0.9 if purse else 0.96))
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var m := MarginContainer.new()
@@ -76,7 +79,7 @@ func _ready() -> void:
 		g.add_child(_card(i))
 	_detail(h)
 	_foot(v)
-	_sel = Weapons.index_of(Game.cfg.fav) if Weapons.index_of(Game.cfg.fav) >= 0 else 0
+	_sel = who.cur if who else maxi(0, Weapons.index_of(Game.cfg.fav))
 	_pick(_sel)
 
 func _head(v: VBoxContainer) -> void:
@@ -97,7 +100,11 @@ func _card(i: int) -> Button:
 	var b := UI.button("", func() -> void:
 		if _sel == i and purse: _buy(i)
 		else: _pick(i))
-	b.custom_minimum_size = Vector2(172, 110)
+	b.gui_input.connect(func(e: InputEvent) -> void:       # the right button sells
+		if purse and e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+			_pick(i)
+			_sell(i))
+	b.custom_minimum_size = Vector2(172, 106)
 	var pic := TextureRect.new()
 	pic.texture = picture(i)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -110,7 +117,7 @@ func _card(i: int) -> Button:
 	pic.offset_bottom = -26
 	b.add_child(pic)
 	var n := UI.label(w.name, 17, Color.WHITE)
-	n.position = Vector2(10, 84)
+	n.position = Vector2(10, 80)
 	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(n)
 	var k := UI.label(str((i + 1) % 10) if i < 10 else "", 15, Color(1, 1, 1, 0.45))
@@ -190,7 +197,10 @@ func _detail(h: HBoxContainer) -> void:
 	_sights.add_theme_constant_override("separation", 6)
 	_sights.custom_minimum_size.y = 38
 	v.add_child(_sights)
-	_act = UI.button("", func() -> void: _buy(_sel) if purse else _favourite(), true, 26)
+	_act = UI.button("", func() -> void:
+		if purse == null: _favourite()
+		elif purse.can_sell(_sel): _sell(_sel)
+		else: _buy(_sel), true, 26)
 	v.add_child(_act)
 
 ## A small photo studio: dark, with a bright edge along the metal.
@@ -240,41 +250,77 @@ static func bounds(n: Node3D) -> AABB:
 
 func _foot(v: VBoxContainer) -> void:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 8)
+	h.add_theme_constant_override("separation", 7)
 	v.add_child(h)
 	if purse:
-		for g: Dictionary in Purse.GEAR:
-			var b := UI.button("", func() -> void:
-				if purse.buy_gear(who, g): Sfx.play("shield_up" if g.has("amount") else "pickup", -4.0)
-				else: Sfx.play("empty", -4.0)
-				_paint())
-			b.custom_minimum_size = Vector2(188, 70)
-			var pic := TextureRect.new()
-			pic.texture = load("res://assets/ui/%s.png" % g.pic)
-			pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			pic.position = Vector2(8, 8)
-			pic.size = Vector2(56, 54)
-			if g.id == "light": pic.modulate = Color(1, 1, 1, 0.6)
-			b.add_child(pic)
-			var y := 5.0
-			for q: Array in [["title", 17, Color.WHITE], ["have", 14, Color(1, 1, 1, 0.6)], ["price", 16, Hud.GRN]]:
-				var l := UI.label(g.name if q[0] == "title" else "", q[1], q[2])
-				l.name = q[0]
-				l.position = Vector2(74, y)
-				b.add_child(l)
-				y += 19.0
-			for c: Control in b.get_children(): c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_gear.append(b)
-			h.add_child(b)
+		for g: Dictionary in Purse.GEAR: h.add_child(_gear_card(g))
+		var e := VBoxContainer.new()
+		e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		e.add_theme_constant_override("separation", 6)
+		h.add_child(e)
+		_again = _small("", 15, func() -> void:
+			Sfx.play("bolt" if purse.buy_again(who) else "empty", -6.0)
+			_paint())
+		_again.custom_minimum_size.y = 32
+		e.add_child(_again)
+		h = HBoxContainer.new()
+		h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		e.add_child(h)
 	else:
-		var l := UI.label("Drag the weapon to turn it. In Duel and Survival you buy your weapons before each round.", 18, Color(1, 1, 1, 0.6), false)
+		var l := UI.label("Drag the weapon to turn it. In Duel, 4 vs 4 and Survival you buy your weapons before each round.", 18, Color(1, 1, 1, 0.6), false)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(l)
-	_ready_b = UI.button("READY" if purse else "BACK", close, true, 28)
+	_ready_b = UI.button("BACK" if purse == null else ("FIGHT" if late else "READY"), func() -> void:
+		is_ready = true
+		close(), true, 28)
 	_ready_b.custom_minimum_size = Vector2(140, 52)
 	_ready_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if purse else Control.SIZE_SHRINK_END
 	h.add_child(_ready_b)
+
+func _small(t: String, size: int, cb: Callable) -> Button:
+	var b := UI.button(t, cb, false, size)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		if b.has_theme_stylebox_override(st):
+			b.get_theme_stylebox(st).content_margin_left = 3
+			b.get_theme_stylebox(st).content_margin_right = 3
+	return b
+
+## Shield, medkits, walls and grenades: a picture, how many you have, one button to buy and one to sell.
+func _gear_card(g: Dictionary) -> Control:
+	var c := Panel.new()
+	c.custom_minimum_size = Vector2(158, 94)
+	c.add_theme_stylebox_override("panel", UI.sb(Color(0.08, 0.1, 0.135, 0.92), Color(1, 1, 1, 0.1), 1))
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/ui/%s.png" % g.pic)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.position = Vector2(8, 7)
+	pic.size = Vector2(46, 44)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if g.id == "light": pic.modulate = Color(1, 1, 1, 0.6)
+	c.add_child(pic)
+	var t := UI.label(g.name, 15)
+	t.position = Vector2(60, 7)
+	c.add_child(t)
+	var have := UI.label("", 15, Color(1, 1, 1, 0.65))
+	have.position = Vector2(60, 27)
+	c.add_child(have)
+	var buy := _small("", 15, func() -> void:
+		if purse.buy_gear(who, g): Sfx.play("shield_up" if g.has("amount") else "pickup", -4.0)
+		else: Sfx.play("empty", -4.0)
+		_paint())
+	var sell := _small("", 15, func() -> void:
+		Sfx.play("switch" if purse.sell_gear(who, g) else "empty", -4.0)
+		_paint())
+	var x := 6.0
+	for b: Button in [buy, sell]:
+		b.position = Vector2(x, 56)
+		b.size = Vector2(71, 32)
+		b.add_theme_stylebox_override("disabled", UI.sb(Color(0.06, 0.07, 0.09, 0.8), Color(1, 1, 1, 0.05), 1, 4, 3))
+		c.add_child(b)
+		x += 75.0
+	_gear.append([have, buy, sell])
+	return c
 
 func _pick(i: int) -> void:
 	_sel = i
@@ -327,10 +373,12 @@ func _show_gun() -> void:
 	_cam.look_at(Vector3.ZERO)
 
 func _buy(i: int) -> void:
-	if purse.give_back(i) or purse.buy_gun(i):
-		Sfx.play("bolt", -8.0)
-	else:
-		Sfx.play("empty", -4.0)
+	Sfx.play("bolt" if purse.buy_gun(i, who) else "empty", -8.0)
+	_paint()
+
+func _sell(i: int) -> void:
+	Sfx.play("switch" if purse.sell_gun(i) else "empty", -4.0)
+	if not who.can_use(who.cur): who.select(purse.best())       # it was in your hands
 	_paint()
 
 func _favourite() -> void:
@@ -354,10 +402,10 @@ func _paint() -> void:
 	if purse:
 		_money.text = Purse.money_text(purse.money)
 		_act.disabled = false
-		if purse.fresh.has(_sel):
-			_act.text = "GIVE IT BACK  (+%s)" % Purse.money_text(w.price)
+		if purse.can_sell(_sel):
+			_act.text = "SELL  +%s" % Purse.money_text(purse.gun_value(_sel))
 		elif _sel in purse.guns:
-			_act.text = "YOU OWN THIS"
+			_act.text = "ALWAYS YOURS"
 			_act.disabled = true
 		elif w.price > purse.money:
 			_act.text = "%s MISSING" % Purse.money_text(w.price - purse.money)
@@ -366,12 +414,22 @@ func _paint() -> void:
 			_act.text = "BUY  %s" % Purse.money_text(w.price)
 		for i in _gear.size():
 			var g: Dictionary = Purse.GEAR[i]
-			var full: bool = who.shield >= g.amount if g.has("amount") else who.items[g.id] >= Actor.MAX_ITEMS[g.id]
-			(_gear[i].get_node("have") as Label).text = "SHIELD %d" % roundi(who.shield) if g.has("amount") else "%d OF %d" % [who.items[g.id], Actor.MAX_ITEMS[g.id]]
-			(_gear[i].get_node("price") as Label).text = "FULL" if full else Purse.money_text(g.price)
-			_gear[i].get_node("price").add_theme_color_override("font_color", Hud.BLUE if full else (Hud.RED if g.price > purse.money else Hud.GRN))
-			_gear[i].disabled = not purse.can_gear(who, g)
-			_gear[i].modulate.a = 0.6 if _gear[i].disabled and not full else 1.0
+			var full := purse.gear_full(who, g)
+			var worth := purse.gear_value(who, g)
+			(_gear[i][0] as Label).text = "SHIELD  %d" % ceili(who.shield) if g.has("amount") else "%d OF %d" % [who.items[g.id], Actor.MAX_ITEMS[g.id]]
+			var buy: Button = _gear[i][1]
+			buy.text = "FULL" if full else "BUY %s" % Purse.money_text(purse.gear_cost(who, g))
+			buy.disabled = not purse.can_gear(who, g)
+			buy.add_theme_color_override("font_color", Hud.GRN)
+			buy.add_theme_color_override("font_disabled_color", Color(Hud.BLUE, 0.9) if full else Color(Hud.RED, 0.8))
+			var sell: Button = _gear[i][2]
+			sell.text = "SELL %s" % Purse.money_text(worth) if worth > 0 else "SELL"
+			sell.disabled = worth <= 0
+			sell.add_theme_color_override("font_color", Hud.ORG)
+			sell.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.25))
+		var cost := purse.missing_cost(who)
+		_again.text = "SAME AS LAST TIME  %s" % Purse.money_text(cost) if cost > 0 else "SAME AS LAST TIME"
+		_again.disabled = cost <= 0
 	else:
 		_act.disabled = Game.cfg.fav == w.id
 		_act.text = "THIS IS YOUR FAVOURITE" if _act.disabled else "MAKE IT MY FAVOURITE"
@@ -389,6 +447,11 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		close()
 
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventJoypadButton and e.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		close()
+
 func _process(delta: float) -> void:
 	_hold = maxf(0.0, _hold - delta)
 	if _hold <= 0.0:
@@ -396,10 +459,7 @@ func _process(delta: float) -> void:
 		_tilt = lerpf(_tilt, 0.12, delta * 2.0)
 	_pivot.basis = Basis(Vector3.BACK, _tilt) * Basis(Vector3.UP, _turn)
 	if purse:
-		left -= delta
 		_clock.text = "%s%d s" % [note + "     " if note != "" else "", maxi(0, ceili(left))]
-		if left <= 0.0:
-			close()
 
 func close() -> void:
 	if _over:

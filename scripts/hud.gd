@@ -6,6 +6,8 @@ const BLUE := Color("46c3ff")
 const RED := Color("ff5a4f")
 const ORG := Color("ff9a3c")
 const GRN := Color("6be58f")
+const CYAN := Color("00f4ff")
+const CROSSHAIRS := ["CROSS", "PLUS", "RED DOT"]
 
 var m: Node            # match
 var p: Player
@@ -76,8 +78,12 @@ func _ready() -> void:
 		_slot_t = 2.2)
 	p.item_event.connect(func(k: String, ph: String) -> void:
 		if ph == "got":
-			toast = {medkit = "+1 MEDKIT", barrier = "+1 WALL", grenade = "+1 GRENADE", ammo = "AMMO REFILLED", health = "+40 HEALTH"}[k]
+			toast = {medkit = "+1 MEDKIT", barrier = "+1 WALL", grenade = "+1 GRENADE", stun = "+1 PARALYZER", ammo = "AMMO REFILLED", health = "+40 HEALTH"}[k]
 			toast_t = 1.6)
+	p.caught.connect(func(v: Actor) -> void:
+		hit_t = 0.4
+		hit_col = BLUE
+		say("%s IS PARALYZED" % v.display, BLUE))
 
 func _layer(m: ShaderMaterial) -> ColorRect:
 	var r := ColorRect.new()
@@ -179,8 +185,10 @@ func _draw() -> void:
 		_cross(c)
 	_friends()
 	_danger(c)
+	_shocked(c)
 	if p.dead and p.watching:
 		txt(fb, Vector2(c.x, s.y - 60), "WATCHING " + p.watching.display, 26, Color(p.watching.tint, 0.95), 1)
+		if m.watch_hint() != "": txt(fs, Vector2(c.x, s.y - 38), m.watch_hint(), 15, Color(W, 0.7), 1)
 	if hit_t > 0.0:
 		var a := minf(1.0, hit_t * 6.0)
 		var r0 := 5.0 + hit_t * 10.0
@@ -196,6 +204,7 @@ func _draw() -> void:
 			var q := p.cam.unproject_position(n.pos) + Vector2(16, -n.t * 46.0)
 			txt(fb, q, str(roundi(n.a)), 20 if n.c != ORG else 25, Color(n.c, clampf(2.6 - n.t * 3.0, 0, 1)))
 	_top(s)
+	_shop_hint(s, c)
 	if p.dancing >= 0:
 		_vitals(s)
 		_dances(s)
@@ -224,6 +233,27 @@ func _draw() -> void:
 		txt(fb, Vector2(c.x, c.y - 96), big, 74, Color(big_col, a), 1)
 		if sub != "":
 			txt(fs, Vector2(c.x, c.y - 62), sub, 25, Color(W, a), 1)
+	if Input.is_action_pressed("score"): _scores(c)
+
+## The shop is only put away, not gone: this says how long it stays open and which key brings it back.
+func _shop_hint(s: Vector2, c: Vector2) -> void:
+	if m.shop_left <= 0.0 or p.dead or m.over or not m.purses.has(p):
+		return
+	var t := str(ceili(m.shop_left))
+	if not m.buying:
+		var at := Vector2(62, s.y - 104)
+		txt(fb, at, Game.key_label("shop"), 16, ORG)
+		txt(fs, at + Vector2(fb.get_string_size(Game.key_label("shop"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 8, 0), "SHOP   %s s" % t, 16, Color(W, 0.85))
+		return
+	var y := c.y + 92.0
+	_fade(Rect2(c.x - 300, y - 40, 300, 92), Color(0.01, 0.015, 0.02, 0.72), false)
+	_fade(Rect2(c.x, y - 40, 300, 92), Color(0.01, 0.015, 0.02, 0.72), true)
+	txt(fb, Vector2(c.x, y - 8), "BUYING TIME   " + t, 30, RED if m.shop_left <= 5.0 else W, 1)
+	var line := "%s   OPEN THE SHOP" % Game.key_label("shop")
+	if not m.is_ready: line += "          %s   READY" % Game.key_label("jump")
+	txt(fb, Vector2(c.x, y + 18), line, 18, ORG, 1)
+	if m.is_ready or m.ready_note != "":
+		txt(fs, Vector2(c.x, y + 40), ("YOU ARE READY" if m.is_ready else "") + ("   " if m.is_ready and m.ready_note != "" else "") + m.ready_note, 16, GRN if m.is_ready else Color(W, 0.7), 1)
 
 ## Your friends' names at any distance, also through the scope, with how far away they are.
 func _friends() -> void:
@@ -255,7 +285,19 @@ func _danger(c: Vector2) -> void:
 		var hot := 0.6 + 0.4 * sin(_warn * 22.0)
 		draw_circle(q, 15.0, Color(0.05, 0.01, 0.01, 0.6))
 		draw_arc(q, 15.0, 0, TAU, 28, Color(1.0, 0.3, 0.15, hot), 2.0, true)
-		_pic("gear_frag", Rect2(q - Vector2(10, 10), Vector2(20, 20)), Color(1.0, 0.85, 0.75, 1.0))
+		_pic("gear_stun" if g.kind == "stun" else "gear_frag", Rect2(q - Vector2(10, 10), Vector2(20, 20)), Color(1.0, 0.85, 0.75, 1.0))
+
+## You are paralyzed: how much longer, and what you can still do.
+func _shocked(c: Vector2) -> void:
+	if p.stun_t <= 0.0 or p.dead:
+		return
+	_edge(Color(0.15, 0.6, 1.0, 0.34 + 0.12 * sin(_warn * 37.0) * sin(_warn * 11.0)))
+	# in one row, so it leaves room for the messages below
+	var at := c + Vector2(-84, 104)
+	_ring(at, p.stun_t / Actor.STUN, BLUE)
+	txt(fb, at + Vector2(0, 8), str(ceili(p.stun_t)), 24, W, 1)
+	txt(fb, at + Vector2(34, 2), "PARALYZED", 26, BLUE)
+	txt(fs, at + Vector2(35, 20), "YOU CAN ONLY LOOK AROUND", 14, Color(W, 0.8))
 
 ## The list of moves while you dance.
 func _dances(s: Vector2) -> void:
@@ -270,18 +312,24 @@ func _dances(s: Vector2) -> void:
 		txt(fb, Vector2(s.x - 38, y), str(i + 1), 18, ORG, 2)
 	txt(fs, Vector2(s.x - 40, y + 30), "MOVE OR SHOOT TO STOP", 14, Color(W, 0.6), 2)
 
-## Four short, thin lines that open while you move and shoot. Only shows where the bullets go; it never helps.
+## The crosshairs to choose from in the settings, which draw them with this as well.
+static func crosshair(on: CanvasItem, c: Vector2, kind: int, a := 1.0) -> void:
+	if kind == 2:
+		on.draw_circle(c, 3.3, Color(0, 0, 0, 0.3 * a), true, -1.0, true)
+		on.draw_circle(c, 2.4, Color(1.0, 0.08, 0.06, a), true, -1.0, true)
+		return
+	var bars: Array = [Rect2(-5, -1.5, 10, 3), Rect2(-1.5, -5, 3, 10)]
+	if kind == 0:
+		bars = [Rect2(3.6, -1.6, 7.2, 3.2), Rect2(-10.8, -1.6, 7.2, 3.2), Rect2(-1.6, 3.6, 3.2, 7.2), Rect2(-1.6, -10.8, 3.2, 7.2)]
+	for q: Rect2 in bars: on.draw_rect(Rect2(q.position + c, q.size).grow(0.7), Color(0, 0, 0, 0.28 * a))
+	for q: Rect2 in bars: on.draw_rect(Rect2(q.position + c, q.size), Color(CYAN if kind == 0 else Color.WHITE, a))
+
+## Your crosshair, or the sight of the weapon while you aim. A shotgun also shows how far its pellets spread.
 func _cross(c: Vector2) -> void:
 	var w := p.weapon()
 	var a := 1.0 - (p.ads_f if w.kind != "melee" else 0.0)
-	if p.busy() or p.reload_t > 0.0:
-		return
-	if w.kind == "melee":
-		draw_circle(c, 2.4, Color(0, 0, 0, 0.45))
-		draw_circle(c, 1.5, Color(W, 0.9))
-		return
 	if a < 0.05:
-		if w.has("scope") or p.sight().id == "iron":
+		if p.busy() or p.reload_t > 0.0 or w.has("scope") or p.sight().id == "iron":
 			return
 		if p.sight().id == "holo":
 			draw_arc(c, 17.0, 0, TAU, 48, Color(1.0, 0.15, 0.08, 0.2), 4.5, true)
@@ -292,20 +340,14 @@ func _cross(c: Vector2) -> void:
 		draw_circle(c, 2.8, Color(1.0, 0.12, 0.06, 0.35))
 		draw_circle(c, 1.5, Color(1.0, 0.35, 0.25))
 		return
-	if w.has("scope"):
-		draw_circle(c, 1.4, Color(W, 0.55 * a))
-		return
-	var gap := maxf(3.0, tan(deg_to_rad(p.spread_deg())) / tan(deg_to_rad(p.cam.fov) * 0.5) * size.y * 0.5 * 0.85)
+	if p.busy() or p.reload_t > 0.0 or p.stun_t > 0.0: a *= 0.45
 	if w.pel > 1:
+		var wide := maxf(14.0, tan(deg_to_rad(p.spread_deg())) / tan(deg_to_rad(p.cam.fov) * 0.5) * size.y * 0.5 * 0.85)
 		for i in 4:
 			var m0 := PI / 4 + i * PI / 2
-			draw_arc(c, gap, m0 - 0.42, m0 + 0.42, 10, Color(0, 0, 0, 0.45 * a), 3.2, true)
-			draw_arc(c, gap, m0 - 0.42, m0 + 0.42, 10, Color(W, 0.95 * a), 1.5, true)
-		draw_circle(c, 1.2, Color(W, a))
-		return
-	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		draw_line(c + d * (gap - 0.7), c + d * (gap + 5.7), Color(0, 0, 0, 0.45 * a), 3.0)
-		draw_line(c + d * gap, c + d * (gap + 5.0), Color(W, a), 1.5)
+			draw_arc(c, wide, m0 - 0.42, m0 + 0.42, 10, Color(0, 0, 0, 0.35 * a), 3.0, true)
+			draw_arc(c, wide, m0 - 0.42, m0 + 0.42, 10, Color(W, 0.7 * a), 1.3, true)
+	crosshair(self, c, int(Game.cfg.cross), a)
 
 ## Under the crosshair: the reload, the medkit, and a word when the bullets run out.
 func _status(c: Vector2) -> void:
@@ -317,7 +359,7 @@ func _status(c: Vector2) -> void:
 		_pic("gear_medkit", Rect2(at - Vector2(13, 13), Vector2(26, 26)), W)
 		txt(fb, at + Vector2(0, 42), "HEALING", 15, GRN, 1)
 		return
-	if w.kind == "melee" or p.frozen:
+	if w.kind == "melee" or p.stuck():
 		return
 	var a: Dictionary = p.ammo[p.cur]
 	if p.reload_t > 0.0:
@@ -386,13 +428,16 @@ func _top(s: Vector2) -> void:
 	else:
 		txt(fb, Vector2(x - 84, 48), str(m.score[0]), 31, W, 1)
 		txt(fb, Vector2(x + 84, 48), str(m.score[1]), 31, W, 1)
-		txt(fs, Vector2(x - 122, 45), m.labels()[0], 15, BLUE, 2)
-		txt(fs, Vector2(x + 122, 45), m.labels()[1], 15, RED)
+		if m.mode == Modes.SQUAD:
+			_faces(x)
+		else:
+			txt(fs, Vector2(x - 122, 45), m.labels()[0], 15, BLUE, 2)
+			txt(fs, Vector2(x + 122, 45), m.labels()[1], 15, RED)
 		var t := maxi(0, ceili(m.time_left))
 		txt(fb, Vector2(x, 40), "%d:%02d" % [t / 60, t % 60], 25, RED if t <= 15 and m.live else W, 1)
 		var gg: bool = m.mode == Modes.GUN_GAME
 		var n: int = Modes.LADDER.size() if gg else m.rounds()
-		txt(fs, Vector2(x, 54), "FIRST TO 10" if gg else "ROUND %d / %d" % [m.round_i, n], 11, Color(W, 0.6), 1)
+		txt(fs, Vector2(x, 54), "FIRST TO 10" if gg else ("FIRST TO %d" % Modes.FIRST_TO if m.mode == Modes.SQUAD else "ROUND %d / %d" % [m.round_i, n]), 11, Color(W, 0.6), 1)
 		for i in n:
 			var col := Color(1, 1, 1, 0.18)
 			if gg:
@@ -428,6 +473,58 @@ func _top(s: Vector2) -> void:
 			txt(fs, Vector2(26, yy), l, 16, Color(W, 0.85))
 			yy += 20
 
+## 4 vs 4: everybody's face beside the score, so you always know who is left. Your own team also shows its health.
+func _faces(x: float) -> void:
+	for side in 2:
+		var c := RED if side else BLUE
+		var i := 0
+		for a: Actor in m.squad(1 - p.team if side else p.team):
+			var q := Rect2(x + 124 + i * 41 if side else x - 160 - i * 41, 14, 37, 37)
+			draw_rect(q, Color(0.02, 0.03, 0.045, 0.72))
+			_pic("face_" + a.get_meta("look"), q, Color(1, 1, 1, 1.0) if not a.dead else Color(0.6, 0.6, 0.65, 0.35))
+			if a.dead:
+				draw_line(q.position + Vector2(8, 8), q.end - Vector2(8, 8), Color(RED, 0.9), 2.5, true)
+				draw_line(q.position + Vector2(29, 8), q.position + Vector2(8, 29), Color(RED, 0.9), 2.5, true)
+			else:
+				draw_rect(Rect2(q.position.x, q.end.y - 3, q.size.x * (1.0 if side else clampf(a.hp / a.max_hp, 0.0, 1.0)), 3), c)
+			if a == p: draw_rect(q, Color(1, 1, 1, 0.85), false, 1.5)
+			i += 1
+		txt(fs, Vector2(x + 124 if side else x - 123, 66), m.labels()[side], 14, c, 0 if side else 2)
+
+## The scoreboard, as long as its key is held.
+func _scores(c: Vector2) -> void:
+	var rows: Array = m.table()
+	var squad: bool = m.mode == Modes.SQUAD
+	var h := 58.0 + rows.size() * 34.0 + (72.0 if squad else 0.0)
+	var o := c - Vector2(310, h * 0.5)
+	draw_rect(Rect2(o, Vector2(620, h)), Color(0.02, 0.03, 0.045, 0.9))
+	draw_rect(Rect2(o, Vector2(620, h)), Color(1, 1, 1, 0.12), false, 1.0)
+	txt(fb, o + Vector2(20, 33), m.subtitle(), 20, ORG)
+	for k in 3:
+		txt(fs, o + Vector2(400 + k * 90, 32), ["KILLS", "DEATHS", "DAMAGE"][k], 14, Color(W, 0.6), 1)
+	var y := o.y + 46.0
+	var team := -1
+	for r: Array in rows:
+		var a: Actor = r[0]
+		if squad and a.team != team:
+			team = a.team
+			var mine := team == p.team
+			var col := BLUE if mine else RED
+			draw_rect(Rect2(o.x + 10, y + 4, 600, 28), Color(col, 0.16))
+			txt(fb, Vector2(o.x + 22, y + 25), Fighter.TEAMS[team], 19, col)
+			txt(fb, Vector2(o.x + 598, y + 26), str(m.score[0 if mine else 1]), 22, col, 2)
+			y += 36.0
+		var al := 1.0 if not a.dead else 0.45
+		if a == p: draw_rect(Rect2(o.x + 10, y, 600, 32), Color(1, 1, 1, 0.09))
+		if a.has_meta("look") and Fighter.cast().has(a.get_meta("look")):
+			_pic("face_" + a.get_meta("look"), Rect2(o.x + 20, y, 31, 31), Color(1, 1, 1, al))
+		else:
+			draw_rect(Rect2(o.x + 33, y + 8, 5, 16), Color(r[1], al))
+		txt(fb, Vector2(o.x + 62, y + 23), r[2], 19, Color(W if a == p else (r[1] as Color).lightened(0.35), al))
+		for k in 3:
+			txt(fb, Vector2(o.x + 400 + k * 90, y + 23), str(r[3 + k]), 19, Color(W, al), 1)
+		y += 34.0
+
 ## A panel that melts into the picture on one side. `right`: solid on the left, gone on the right.
 func _fade(q: Rect2, c: Color, right := true) -> void:
 	var z := Color(c, 0.0)
@@ -440,6 +537,7 @@ static func release() -> void:
 	_pics.clear()
 
 func _pic(n: String, q: Rect2, c: Color) -> void:
+	c.a = clampf(c.a, 0.0, 1.0)
 	if not _pics.has(n):
 		_pics[n] = load("res://assets/ui/%s.png" % n)
 	var t: Texture2D = _pics[n]
@@ -489,7 +587,7 @@ func _ammo(s: Vector2) -> void:
 	var w := p.weapon()
 	var a: Dictionary = p.ammo[p.cur]
 	var r := Vector2(s.x - 38, s.y - 40)
-	_fade(Rect2(s.x - 470, r.y - 58, 470, 92), Color(0.01, 0.015, 0.02, 0.62), false)
+	_fade(Rect2(s.x - 540, r.y - 58, 540, 92), Color(0.01, 0.015, 0.02, 0.62), false)
 	draw_rect(Rect2(r.x + 10, r.y - 39, 2, 50), Color(W, 0.55))
 	var name_y := r.y - 28.0
 	if w.kind != "melee":
@@ -531,11 +629,11 @@ func _ammo(s: Vector2) -> void:
 func _forever(at: Vector2, c: Color) -> void:
 	for x: float in [-5.0, 5.0]: draw_arc(at + Vector2(x, 0), 5.0, 0, TAU, 20, c, 1.8, true)
 
-## Medkit, walls and grenades sit beside the weapon.
+## Medkit, walls and both kinds of grenades sit beside the weapon.
 func _items(s: Vector2) -> void:
-	var x := s.x - 386.0
+	var x := s.x - 446.0
 	var y := s.y - 82.0
-	for it: Array in [["medkit", "gear_medkit"], ["barrier", "gear_wall"], ["grenade", "gear_frag"]]:
+	for it: Array in [["medkit", "gear_medkit"], ["barrier", "gear_wall"], ["grenade", "gear_frag"], ["stun", "gear_stun"]]:
 		var n: int = p.items[it[0]]
 		var al := 1.0 if n > 0 else 0.3
 		_pic(it[1], Rect2(x, y, 42, 36), Color(1, 1, 1, al))

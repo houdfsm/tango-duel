@@ -1,6 +1,6 @@
 extends SceneTree
 ## Drives the real player through the real input actions: godot --headless --path . -s tools/input_test.gd
-## Faster in three copies at once: add -- --part=1 (shop, rounds), --part=2 (every weapon), --part=3 (moving, aiming, damage)
+## Faster in three copies at once: add -- --part=1 (shop, rounds; also with --speed=3), --part=2 (every weapon), --part=3 (moving, aiming, damage)
 var fails := 0
 var rules: GDScript           # the shop's prices; loaded late, because it needs the running game
 
@@ -35,34 +35,51 @@ func _shop(m: Node) -> void:
 	var purse: RefCounted = m.purses[p]
 	while not m.shop: await process_frame
 	await ticks(3)
-	ok("shop opens with money", purse.money == rules.START and p.shopping and not m.hud.visible, purse.money)
+	var start: int = rules.START
+	ok("shop opens with a lot of money", start >= 10000 and purse.money == start and p.shopping and not m.hud.visible, purse.money)
 	ok("only the free weapons at first", p.allowed == [8, 10] and p.weapon().id == "m1911", p.allowed)
 	var at := p.global_position
 	await key(KEY_3)
-	ok("number key buys", 2 in purse.guns and purse.money == rules.START - 2200, purse.money)
-	await key(KEY_3)
-	ok("pressing it again gives it back", 2 not in purse.guns and purse.money == rules.START, purse.money)
+	ok("number key buys", 2 in purse.guns and purse.money == start - 1200, purse.money)
+	m.shop._act.pressed.emit()
+	ok("selling an unused gun gives everything back", 2 not in purse.guns and purse.money == start, purse.money)
+	purse.money = 2999
 	await key(KEY_8)
-	ok("too expensive", 7 not in purse.guns and purse.money == rules.START, purse.money)
+	ok("too expensive", 7 not in purse.guns and purse.money == 2999, purse.money)
+	purse.money = start
 	await key(KEY_4)
+	start -= 600
+	# everything else is bought and sold the same way
+	for g: Dictionary in rules.GEAR:
+		var had := [p.shield, p.items.duplicate()]
+		ok("buys " + g.name, purse.buy_gear(p, g) and purse.money == start - int(g.price), purse.money)
+		ok("sells it again", purse.sell_gear(p, g) and purse.money == start and p.shield == had[0] and p.items == had[1], [purse.money, p.items])
+	ok("what everybody gets for free is not for sale", not purse.sell_gear(p, rules.GEAR[2]) and not purse.sell_gear(p, rules.GEAR[3]))
 	var light: Dictionary = rules.GEAR[1]
-	ok("buys a light shield", p.shield == 0.0 and purse.buy_gear(p, light) and p.shield == 50.0 and purse.money == rules.START - 1600, purse.money)
-	ok("the same shield is not sold twice", not purse.buy_gear(p, light))
-	ok("two walls to begin with", p.items.barrier == 2, p.items)
-	ok("no potions", not p.items.has("drink") and not rules.GEAR.any(func(g: Dictionary) -> bool: return "POTION" in g.name))
+	ok("the same shield is not sold twice", purse.buy_gear(p, light) and not purse.buy_gear(p, light) and p.shield == 50.0)
+	ok("the heavy one only costs what is missing", purse.gear_cost(p, rules.GEAR[0]) == 250)
+	ok("few grenades, two walls", p.items == {medkit = 1, barrier = 2, grenade = 1, stun = 0}, p.items)
 	ok("the katana is for sale", not 11 in purse.guns and load("res://scripts/weapons.gd").LIST[11].price > 0)
 	await tap("fwd", 10)
 	ok("nobody walks while buying", p.global_position.distance_to(at) < 0.2)
 	await key(KEY_B)
-	ok("B closes the shop", m.shop == null and not p.shopping and m.hud.visible)
+	ok("B puts the shop away", m.shop == null and not p.shopping and m.hud.visible and m.buying)
 	ok("the new gun is in your hands", p.weapon().id == "mac10", p.weapon().id)
+	await key(KEY_B)
+	ok("B brings it back", m.shop != null and p.shopping)
+	await key(KEY_B)
 	ok("the bot went shopping too", m.bot.allowed.size() == 3 and m.purses[m.bot].money < rules.START, m.bot.allowed)
+	await key(KEY_SPACE)
+	await ticks(3)
+	ok("ready: the fight starts at once", not m.buying)
 
 func _init() -> void:
 	await process_frame
 	rules = load("res://scripts/purse.gd")
 	var game: Node = root.get_node("Game")
+	Engine.physics_ticks_per_second = 60 * int(game.args.get("speed", "1"))      # quicker, but step by step the same
 	game.args["shot"] = "."   # never writes the user's settings
+	game.cfg.assist = true
 	game.args.erase("shot_go")
 	game.cfg.mode = 0
 	var m: Node = load("res://scenes/match.tscn").instantiate()
@@ -176,13 +193,26 @@ func _aiming(_m: Node, p: Node, b: Node, game: Node) -> void:
 	await ticks(3)
 	ok("or aim while holding", held and not p.ads)
 	game.cfg.aim_toggle = true
-	# nothing helps the aim: next to an enemy the bullet goes exactly where the mouse points
+	# a slight help: a bullet that passes a few centimetres beside the body still hits it, nothing more
 	b.global_position = p.global_position + Basis(Vector3.UP, p.yaw) * Vector3(0.45, 0.05, -5)
 	await ticks(3)
 	var yaw: float = p.yaw
 	var pitch: float = p.pitch
 	await ticks(30)
-	ok("no aim assist", not p.has_method("shot_dir") and not game.cfg.has("assist") and p.yaw == yaw and p.pitch == pitch)
+	ok("the view never turns by itself", p.yaw == yaw and p.pitch == pitch)
+	var turn := Basis(Vector3.UP, p.yaw)
+	b.global_position = p.global_position + turn * Vector3(0, 0.0, -9)
+	b.velocity = Vector3.ZERO
+	await ticks(2)
+	var side := func(cm: float, up: float) -> bool:      # does a shot this far beside the body get help?
+		var d: Vector3 = (b.global_position + turn * Vector3(0.29 + cm * 0.01, up, 0) - p.eye()).normalized()
+		return p.bend(p.eye(), d) != Vector3.ZERO
+	ok("aim assist: 6 cm beside the body still hits", side.call(6.0, 1.0))
+	ok("aim assist: 30 cm beside is a miss", not side.call(30.0, 1.0))
+	ok("aim assist: no help above the head", not side.call(-29.0, 2.0))
+	game.cfg.assist = false
+	ok("aim assist can be switched off", not side.call(6.0, 1.0))
+	game.cfg.assist = true
 	# the wheel: quick notches run through the weapons without starting the raise again
 	p.select(0)
 	await ticks(60)
@@ -254,6 +284,7 @@ func _hits(_m: Node, p: Node, b: Node) -> void:
 func _again(m: Node, b: Node) -> void:
 	while not m.shop and b.dead: await process_frame
 	if m.shop: await key(KEY_B)
+	await key(KEY_SPACE)
 	while b.dead or not m.live: await physics_frame
 	m.brain.set_physics_process(false)
 	b.wish = Vector3.ZERO
@@ -286,7 +317,7 @@ func _blades(m: Node, p: Node, b: Node) -> void:
 
 func _items(_m: Node, p: Node, b: Node) -> void:
 	b.global_position = p.global_position + Vector3(0, 0, 14)
-	p.items = {medkit = 1, barrier = 2, grenade = 2}
+	p.items = {medkit = 1, barrier = 2, grenade = 2, stun = 1}
 	p.hp = 20.0
 	await tap("medkit", 2)
 	await ticks(150)
@@ -299,6 +330,26 @@ func _items(_m: Node, p: Node, b: Node) -> void:
 	await tap("grenade", 2)
 	ok("grenade thrown", p.items.grenade == 1)
 	await ticks(210)
+	# the paralyzer: 6 seconds without moving or shooting
+	for w in get_nodes_in_group("barrier"): w.queue_free()
+	p.stun_t = 0.0
+	await tap("stun", 2)
+	var g: Node = get_nodes_in_group("frag")[0]
+	ok("paralyzer thrown", p.items.stun == 0 and g.kind == "stun")
+	b.hp = 100.0
+	b.stun_safe = 0.0
+	g.global_position = b.global_position + Vector3(0.8, 0.4, 0)
+	g.linear_velocity = Vector3.ZERO
+	while is_instance_valid(g): await physics_frame
+	await ticks(2)
+	ok("it catches the bot for 6 seconds, without damage", b.stun_t > 5.8 and b.hp == 100.0, [b.stun_t, b.hp])
+	var at: Vector3 = b.global_position
+	b.wish = Vector3.FORWARD
+	await ticks(60)
+	ok("a paralyzed fighter cannot walk or shoot", b.global_position.distance_to(at) < 0.3 and not b.try_fire(true), b.global_position.distance_to(at))
+	await ticks(310)
+	ok("and is free again afterwards", b.stun_t <= 0.0 and b.global_position.distance_to(at) > 0.3, b.global_position.distance_to(at))
+	b.wish = Vector3.ZERO
 
 func _weapons(m: Node, p: Node) -> void:
 	p.select(0)
@@ -355,14 +406,15 @@ func _rounds(m: Node, p: Node, b: Node, game: Node) -> void:
 	await ticks(5)
 	ok("round scored", m.score[0] == 1 and m.history.size() == 1, m.score)
 	var purse: RefCounted = m.purses[p]
-	ok("kill and round are paid", purse.money == rules.START - 1600 + rules.KILL + rules.WIN, purse.money)
+	ok("kill and round are paid", purse.money == rules.START - 850 + rules.KILL + rules.WIN, purse.money)
 	while not m.shop: await process_frame
 	ok("the winner keeps the guns", purse.guns.size() == 3, purse.guns)
 	ok("the loser gets money but not the guns", m.purses[b].lost == 1 and m.purses[b].guns.size() >= 2, m.purses[b].money)
 	await key(KEY_B)
+	await key(KEY_SPACE)
 	while m.round_i < 2 or not m.live:
 		await physics_frame
-	ok("round 2 resets both", not b.dead and b.hp == 100.0 and p.hp == 100.0 and p.items == {medkit = 1, barrier = 2, grenade = 2}, p.items)
+	ok("round 2 resets both", not b.dead and b.hp == 100.0 and p.hp == 100.0 and p.items == {medkit = 1, barrier = 2, grenade = 1, stun = 0}, p.items)
 	ok("rounds per match", game.ROUNDS == 12)
 	m.brain.set_physics_process(false)
 	var before: int = purse.money

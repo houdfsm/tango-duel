@@ -1,22 +1,24 @@
 # Tango Duel
 
-**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with 12 realistic weapons and scopes, real gun sounds, a weapon shop, human fighters, four game modes, and your own keyboard and controller layout. It keeps itself up to date. Game created by Tango.**
+**An arena shooter for Windows: Team Moggers against Team Brainrot, 4 vs 4, online with up to 7 friends or against bots. Eight fighters to choose from, five big war zones, 12 realistic weapons and scopes, a shop with plenty of money, five game modes, and your own keyboard and controller layout. It keeps itself up to date. Game created by Tango.**
 
 ![Main menu](docs/menu.jpg)
 
-| Play with friends: 8 in one room | Online in Blackgate Prison |
+| Choose your fighter | 4 vs 4 |
 |---|---|
-| ![](docs/friends.jpg) | ![](docs/online.jpg) |
-
-| Buy weapons before every round | Look at every weapon and choose its sight |
-|---|---|
+| ![](docs/fighters.jpg) | ![](docs/squad.jpg) |
+| **The scoreboard (hold Tab)** | **Play with friends: 8 in one room** |
+| ![](docs/score.jpg) | ![](docs/friends.jpg) |
+| **Buy and sell weapons and equipment** | **Look at every weapon and choose its sight** |
 | ![](docs/shop.jpg) | ![](docs/weapons.jpg) |
-
-| Blackgate Prison, with the mini map | Sniper scope |
-|---|---|
-| ![](docs/prison.jpg) | ![](docs/scope.jpg) |
+| **The paralyzer: 6 seconds without moving** | **Sniper scope** |
+| ![](docs/paralyzer.jpg) | ![](docs/scope.jpg) |
 | **The katana** | **Reloading** |
 | ![](docs/katana.jpg) | ![](docs/reload.jpg) |
+
+| Blackgate Prison | The winners dance |
+|---|---|
+| ![](docs/prison.jpg) | ![](docs/online_end.jpg) |
 | **Sunstone Ruins** | **Rust Harbor** |
 | ![](docs/ruins.jpg) | ![](docs/harbor.jpg) |
 | **Neon District** | **Frostline Bunker** |
@@ -54,7 +56,11 @@ Up to 8 players, each at home. No account, no router setup, and only the host ha
 3. The others copy the whole message, click **PLAY WITH FRIENDS > PASTE AND JOIN**.
 4. The host picks the game mode, the arena and the sides, then clicks **START**.
 
-**Sides:** everyone alone, two teams, or all together against bots.
+Click **CHANGE FIGHTER** in the room to pick who you play as. Your friends see it.
+
+**4 vs 4:** your fighter decides your team, Moggers or Brainrot. Bots take every free place, so it works with 1 to 8 players. If a team already has four people, the fifth plays for the other side in that match.
+
+**The other modes** have three kinds of sides: everyone alone, two teams, or all together against bots.
 
 | | Alone or in two teams | Together against bots |
 |---|---|---|
@@ -63,8 +69,6 @@ Up to 8 players, each at home. No account, no router setup, and only the host ha
 | **Survival** | | More enemies per player. Fallen friends return at the next wave |
 | **Party** | A random player becomes the giant or the tiny one | The bots do |
 
-![End of an online game](docs/online_end.jpg)
-
 Good to know:
 
 - Windows may ask whether to allow the game on your network the first time. Click **Allow**.
@@ -72,23 +76,48 @@ Good to know:
 - Players connect directly to each other when possible, so people in your room could see your internet (IP) address. Only play with people you trust.
 - If a direct connection is impossible, the game uses the free public relays of [Iroh](https://www.iroh.computer). They have speed limits and no guarantee, so a game may then lag.
 
+## Fighters
+
+Click **FIGHTERS** in the main menu. Everybody runs, aims and gets hit the same way: only the looks are different.
+
+| Team Moggers | Team Brainrot |
+|---|---|
+| **Marlo** streams every kill | **Triple T** knocks three times, the third time with the bat |
+| **El Chico** has cheekbones that cut glass | **Cappuccina** dances on tiptoe and serves it hot |
+| **Clavicle** never skips a day | **Tralalero** has three legs and three sneakers |
+| **Mewtiful** does not talk, he mews | **Chimpanzini** is half ape, half banana |
+
+They are jokes about internet culture, not real people.
+
 ## Money and weapons
 
-In **Duel** and **Survival** you start with a pistol, a combat knife and some money. Before every round (or wave) the shop opens for 30 seconds:
+In **Duel**, **4 vs 4** and **Survival** you start with a pistol, a combat knife and a lot of money. Before every round (or wave) the shop opens for 30 seconds:
 
-- Click a weapon twice or press its number to buy it. Do it again to give it back.
-- The katana is for sale too.
-- Protection costs money: a light shield (50) or a heavy one (100). You can also buy medkits, steel walls and grenades.
-- Click **READY** or press **B** to start. Online, the round starts as soon as everybody is ready.
+- Click a weapon twice or press its number to buy it.
+- **Everything can be sold again:** weapons, shields, medkits, walls and grenades. You get the full price back, or 60% for a gun that was already fired. Right-click a weapon to sell it.
+- **SAME AS LAST TIME** buys what you had in the last fight.
+- Press **B** to put the shop away and look around, and **B** again to come back.
+- Click **READY** when you have everything. As soon as everybody is ready, the fight starts.
+- Forgot something? The shop can still be opened with **B** in the first 20 seconds of the fight. It closes when somebody hits you.
 
-| | Duel | Survival |
+| | Duel and 4 vs 4 | Survival |
 |---|---|---|
-| Start | $3,000 | $2,500 |
-| Every kill | $300 | $150 to $500, depending on the enemy |
-| Round or wave | $3,000 for a win, $2,000 to $3,400 for a loss | $1,000 plus $150 per wave |
-| Your weapons | You keep them until you die | You keep them |
+| Start | $10,000 | $6,000 |
+| Every kill | $500 | $100 to $400, depending on the enemy |
+| Round or wave | $5,000 for a win, $4,000 to $5,500 for a loss | $1,500 plus $150 per wave |
+| What you bought | You keep it until you die | You keep it |
 
-You can carry up to $12,000. The bots buy their weapons too. In Gun Game and Party the weapons are part of the rules, so there is no shop.
+| | Price | | Price |
+|---|---|---|---|
+| AK-47 | $1,500 | RPG-7 | $3,000 |
+| M4A1 | $1,600 | Desert Eagle | $1,000 |
+| MP5 | $1,200 | Katana | $800 |
+| MAC-10 | $600 | Shield (50 / 100) | $250 / $500 |
+| Pump shotgun | $1,000 | Medkit, wall | $150 each |
+| M700 sniper | $2,600 | Grenade | $300 |
+| M14 | $1,900 | Paralyzer | $500 |
+
+You can save up to $30,000. The bots buy their weapons too. In Gun Game and Party the weapons are part of the rules, so there is no shop.
 
 **WEAPONS** in the main menu shows every weapon from all sides with its damage, range and speed. Choose its sight there, and your favourite: it is selected first in the shop.
 
@@ -115,8 +144,11 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 | Silent walk, or hold your breath in a scope | Shift | L3 |
 | Crouch, or slide while running | Ctrl | B |
 | Reload | R | X |
+| Grenade / paralyzer | G / F | LB / R3 |
+| Shop | B | D-pad right |
+| Scoreboard | Tab (hold) | View / Back (hold) |
 
-The Controls screen lists all the others, such as medkit, wall, grenade, map, sights and dances. **F3** shows the render stats, and **Esc** pauses.
+The Controls screen lists all the others, such as medkit, wall, map, sights and dances. **F3** shows the render stats, and **Esc** pauses.
 
 **Aiming:** click once to aim and once more to stop, or hold the button. Choose in **Settings > Aiming / scope**.
 
@@ -124,18 +156,22 @@ The Controls screen lists all the others, such as medkit, wall, grenade, map, si
 
 | Mode | How it works |
 |---|---|
-| **Duel** | 12 rounds against one bot. Win money and buy better weapons before each round. Most rounds won takes the match. |
+| **4 vs 4** | Moggers against Brainrot. A round is won when the other team is down, and the first team with 7 rounds wins. When you are out you watch your team: click for the next player, and alone against bots hold jump to make it three times faster. |
+| **Duel** | 12 rounds against one bot from the other team. Win money and buy better weapons before each round. Most rounds won takes the match. |
 | **Gun Game** | Every kill gives you the next weapon. The last one is the katana. First to 10 kills wins. Falling off the map costs you a weapon. |
 | **Survival** | Waves of soldiers, tiny samurai, rocket guys and giants. They get more numerous each wave. Spend what you earn between waves. Dance after a kill for style points. Your best wave is saved. |
 | **Party** | 8 rounds, each with a surprise rule: moon gravity, big heads, a giant bot, a pocket-size bot, rockets only, katanas only, shotguns on trampolines, dancing that heals you, and more. |
 
 ## What is in the game
 
-- **12 weapons plus grenades:** AK-47, M4A1, MP5, MAC-10, pump shotgun, M700 sniper, M14, RPG-7, M1911, Desert Eagle, combat knife, katana.
+- **12 weapons:** AK-47, M4A1, MP5, MAC-10, pump shotgun, M700 sniper, M14, RPG-7, M1911, Desert Eagle, combat knife, katana.
+- **The paralyzer:** a grenade that does no damage, but whoever is within 5.5 metres and has no wall in between cannot move or shoot for 6 seconds, only look around. It catches you as well if you stand too close. Afterwards nobody can be caught again for 5 seconds.
+- **Few grenades:** you start each round with one and can carry two, and only one paralyzer.
 - **Rifles take time, some weapons take one shot:** the AK-47, M4A1 and MP5 do 20 damage to the body and 35 to the head. One hit in the head from the Desert Eagle or the sniper kills, even through a full shield. So does the heavy strike of the katana.
 - **Every weapon reloads in its own way**, by itself when it is empty. The screen warns you when you run low. The pistol never runs out.
 - **The lighter the weapon, the faster you run:** the knife is the fastest, then the katana, the pistols, the submachine guns and the rifles. The rocket launcher is the slowest.
-- **Human fighters** with motion-captured movement that aim, reload, heal, crouch and fall like people.
+- **Bodies with weight:** it takes a moment to get going, to turn around and to stop. You are slower uphill, after a landing and when you are hit, and bullets push. Fighters lean into their steps and fall differently depending on what hit them.
+- **Eight fighters** with motion-captured movement. They press the stock of a rifle into the shoulder, look over the sights, reload, heal and crouch like people.
 - **8 dances.** The bot sometimes puts its gun down and joins you. If it wins, it dances over you.
 - **Cover you bring yourself:** two folding steel walls with a window of armoured glass at the start of every round.
 - **5 maps** full of places to hide: Rust Harbor, Sunstone Ruins, Neon District, Frostline Bunker and **Blackgate Prison**, a ruined cell block with watchtowers and barbed wire. Houses, trenches of sandbags, wrecks, rooftops and tunnels.
@@ -150,7 +186,11 @@ Press **V** to change the sight on your weapon: iron sights, red dot, 2X hologra
 
 Scopes work like real ones: a round lens with an etched reticle and the distance to the target. Your breathing moves the aim, so hold **Shift** to hold your breath for a steady shot.
 
-Bullets go where you point, and nothing helps you: there is no aim assist.
+**A slight aim assist, the same for everybody:** over an enemy you can see, your view turns a little slower, and a bullet that would miss the body by a few centimetres still hits it. On a controller the view also follows a little while you move. It never helps with headshots, and you still have to find, lead and hit your enemy yourself. You can turn it off in Settings.
+
+**Crosshair:** choose one of three in **Settings > Crosshair**: the cross with a gap, which opens when you move or shoot, a small plus, or just a red dot.
+
+![The three crosshairs](docs/crosshairs.jpg)
 
 ## Graphics: Low, Normal, High
 
@@ -167,7 +207,7 @@ Bullets go where you point, and nothing helps you: there is no aim assist.
 
 Brightness is matched between the levels, and has its own slider in Settings. **Dynamic resolution** lowers the resolution a little when the graphics card cannot keep up.
 
-Measured at 1920x1080 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** about 87 to 110 FPS, **High** about 60 to 68 FPS in a busy fight, depending on the map. If it runs slowly, choose Low.
+Measured at 1920x1080 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** about 75 to 120 FPS, **High** about 55 to 65 FPS, also in 4 vs 4 with eight different fighters. If it runs slowly, choose Low.
 
 The game only draws what you are looking at: things outside your view or hidden behind walls are skipped. Press **F3** in a match to see how much is being drawn.
 
@@ -187,7 +227,8 @@ To build the app yourself: **Editor > Manage Export Templates > Download**, then
 | `scripts/brain.gd` | Bot AI |
 | `scripts/weapons.gd` | Weapon stats and models |
 | `scripts/modes.gd` | Game modes, party rules, jokes |
-| `scripts/fighter.gd`, `rig.gd` | The human body: posing, dances, falling |
+| `scripts/fighter.gd`, `rig.gd` | The eight fighters: posing, holding weapons, dances, falling |
+| `scripts/skins.gd` | The screen to choose your fighter |
 | `scripts/motion.gd` | How weapons move: reloading and blade attacks |
 | `scripts/controls.gd` | The screen to change keys and controller buttons |
 | `scripts/arena.gd` | The five maps |
@@ -209,6 +250,8 @@ godot --headless --path . -s tools/modes_test.gd
 
 After changing a map, a weapon or a sight, run `tools/bake_optics.gd`, `tools/bake_gear.gd` and `tools/bake_ui.tscn` again: they make the sights, the Desert Eagle, the knife and the equipment, the weapon pictures and the mini maps.
 
+The brainrot fighters and everything the moggers wear are built by scripts in `tools/people` (they need [Blender 4.5](https://www.blender.org)), and `tools/bake_people.gd` turns them into game files.
+
 `tools/net_test.gd` lets several copies on one computer play an online match by themselves. The first lines of the file show how.
 
 ## Credits
@@ -216,7 +259,7 @@ After changing a map, a weapon or a sight, run `tools/bake_optics.gd`, `tools/ba
 **Game created by Tango.**
 
 - Engine: [Godot](https://godotengine.org) (MIT)
-- Characters and animations: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT)
+- Fighters: made for this game, with bodies and animations from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) (MIT)
 - Weapons: [Stein Indie](https://stein-indie.itch.io/classic-weapons-pack), [3dmodelscc0](https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack), [Low Poly RPG7](https://opengameart.org/content/low-poly-rpg7) (all CC0)
 - Desert Eagle, combat knife and equipment models: made for this game
 - Textures, skies, katana and prop models: [Poly Haven](https://polyhaven.com) (CC0)
@@ -225,15 +268,15 @@ After changing a map, a weapon or a sight, run `tools/bake_optics.gd`, `tools/ba
 - Footsteps: [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) and [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) by Corsica_S and qubodup (both CC0)
 - Gunshots and explosions: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (CC0)
 - Online connection: [Godot Iroh](https://github.com/tipragot/godot-iroh) by Tipragot (MIT)
-- Other sound effects and music: generated by `tools/make_audio.py`
+- Other sound effects and music: generated by `tools/make_audio.py` and `tools/make_zap.py`
 
 ## Publishing a new version
 
 Set the new number in `project.godot` (`config/version`) and `export_presets.cfg`, commit and push. Then push the same number as a tag, and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
 
 ```
-git tag v1.5.1
-git push origin v1.5.1
+git tag v1.6.1
+git push origin v1.6.1
 ```
 
 Players get the new version by themselves the next time they start the game.

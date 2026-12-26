@@ -16,6 +16,8 @@ var _ci := 0
 var _flares: Array[MeshInstance3D] = []
 var _fl_i := 0
 var _flare_tex: Texture2D
+var _domes: Array[MeshInstance3D] = []      # the blast of a paralyze grenade
+var _do_i := 0
 var _dot: Texture2D
 var _hole: Texture2D
 var _scorch: Texture2D
@@ -45,6 +47,7 @@ func clear() -> void:
 	_flash.clear()
 	_cases.clear()
 	_flares.clear()
+	_domes.clear()
 	cam_shake = 0.0
 
 func setup(r: Node3D) -> void:
@@ -105,6 +108,19 @@ func setup(r: Node3D) -> void:
 		f.visible = false
 		root.add_child(f)
 		_flares.append(f)
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 40
+	ball.rings = 20
+	for i in 3:
+		var d := MeshInstance3D.new()
+		d.mesh = ball
+		d.material_override = shock(3.2)
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		d.visible = false
+		root.add_child(d)
+		_domes.append(d)
 	for i in 4:
 		var l := OmniLight3D.new()
 		l.light_energy = 0.0
@@ -250,6 +266,36 @@ func flash(pos: Vector3, col: Color, energy: float, rng: float, t := 0.06) -> vo
 	var tw := l.create_tween()
 	tw.tween_property(l, "light_energy", 0.0, t)
 	tw.tween_property(l, "visible", false, 0.0)
+
+static func shock(fine: float) -> ShaderMaterial:
+	var s := ShaderMaterial.new()
+	s.shader = load("res://scripts/shock.gdshader")
+	s.set_shader_parameter("fine", fine)
+	return s
+
+## A paralyze grenade goes off: a ball of lightning that is gone again in half a second.
+func zap(pos: Vector3, loud := true) -> void:
+	if root == null:
+		return
+	for d: Vector3 in [Vector3.UP, Vector3.LEFT, Vector3.RIGHT]: burst("blue", pos + d * 0.3, d)
+	flash(pos + Vector3.UP * 0.6, Color(0.35, 0.75, 1.0), 9.0, 13.0, 0.5)
+	var b := _domes[_do_i]
+	_do_i = (_do_i + 1) % _domes.size()
+	b.global_position = pos
+	b.scale = Vector3.ONE * 0.4
+	b.visible = true
+	var m: ShaderMaterial = b.material_override
+	m.set_shader_parameter("power", 1.0)
+	var tw := b.create_tween()
+	tw.tween_property(b, "scale", Vector3.ONE * Projectile.ZAP_R, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.parallel().tween_method(func(k: float) -> void: m.set_shader_parameter("power", k), 1.0, 0.0, 0.55)
+	tw.tween_property(b, "visible", false, 0.0)
+	if not loud:
+		return
+	Sfx.play_at("zap", pos, 8.0, 1.0, 13.0)
+	var c := get_viewport().get_camera_3d()
+	if c:
+		cam_shake = maxf(cam_shake, clampf(0.8 - c.global_position.distance_to(pos) / 16.0, 0.0, 0.7))
 
 func tracer(from: Vector3, to: Vector3) -> void:
 	var len := from.distance_to(to)

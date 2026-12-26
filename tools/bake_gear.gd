@@ -1,13 +1,13 @@
 extends "res://tools/bake_optics.gd"
-## Models the Desert Eagle, the combat knife, the armour plate, the medical pouch, the folding wall and the
-## empty cartridges, and saves them in assets/guns. Only needed when changing them:
+## Models the Desert Eagle, the combat knife, the armour plate, the medical pouch, the folding wall, the
+## paralyze grenade and the empty cartridges, and saves them in assets/guns. Only needed when changing them:
 ## godot --headless --path . -s tools/bake_gear.gd
 const SIDE := Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0))     # outline seen from the right: x = forward, y = up
 
 func _run() -> void:
 	var only := OS.get_cmdline_user_args()
 	for q: Array in [["deagle_body", _eagle_frame], ["deagle_bolt", _eagle_slide], ["deagle_mag", _eagle_mag], ["knife_body", _knife],
-			["gear_plate", _plate, 0.05, 6.0], ["gear_medkit", _medkit, 0.04, 8.0], ["gear_wall", _wall, 0.16, 1.6],
+			["gear_plate", _plate, 0.05, 6.0], ["gear_medkit", _medkit, 0.04, 8.0], ["gear_wall", _wall, 0.16, 1.6], ["gear_stun", _stun],
 			["shell_rifle", _shell.bind(0.0056, 0.0390, 0.0036)], ["shell_pistol", _shell.bind(0.0058, 0.0200, 0.0056)], ["shell_shot", _shot_shell]]:
 		if not only.is_empty() and not Array(only).any(func(o: String) -> bool: return (q[0] as String).begins_with(o)): continue
 		t = {}
@@ -239,6 +239,39 @@ func _medkit() -> void:
 	turn("patch", [Vector2(0.0, 0.0012), Vector2(0.0255, 0.0012), Vector2(0.0265, 0.0004), Vector2(0.0265, -0.002)].map(func(q: Vector2) -> Vector2: return Vector2(q.x, -q.y)), Transform3D(Basis(Vector3.UP, PI), Vector3(0, -0.018, 0.0375)), 48)
 	for q: Vector2 in [Vector2(0.034, 0.0115), Vector2(0.0115, 0.034)]: box("paint", Vector3(0, -0.018, 0.0390), Vector3(q.x, q.y, 0.0010), 0.0002)
 	text("MED", 0.013, Transform3D(Basis.IDENTITY, Vector3(0, 0.0340, 0.0308)))
+
+## Paralyze grenade: a dark core with glowing rings between two six-sided steel caps, a lever and a pin.
+func _stun() -> void:
+	var up := to(Vector3.ZERO, Vector3.UP)
+	turn("rubber", [Vector2(0.0, -0.046), Vector2(0.0200, -0.046), Vector2(0.0200, 0.040), Vector2(0.0, 0.040)], up, 40, false)
+	for z: float in [-0.0265, -0.0030, 0.0205]:
+		turn("volt", [Vector2(0.0200, z - 0.0058), Vector2(0.0221, z - 0.0044), Vector2(0.0221, z + 0.0044), Vector2(0.0200, z + 0.0058)], up, 40, false)
+	for z: float in [-0.0148, 0.0088]:
+		turn("steel", [Vector2(0.0200, z - 0.0052), Vector2(0.0243, z - 0.0040), Vector2(0.0243, z + 0.0040), Vector2(0.0200, z + 0.0052)], up, 40)
+	var hex := func(rr: float) -> PackedVector2Array:
+		var p := PackedVector2Array()
+		for i in 6: p.append(Vector2.from_angle(TAU * i / 6.0) * rr)
+		return soft(p, 0.005, 3)
+	prism("metal", hex.call(0.0298), -0.0580, -0.0425, 0.0022, up)
+	prism("metal", hex.call(0.0298), 0.0365, 0.0500, 0.0022, up)
+	for i in 6:      # the cage
+		var a := TAU * (i + 0.5) / 6.0
+		box("metal", Vector3(0.0248, 0, -0.003), Vector3(0.0034, 0.0062, 0.082), 0.0008, up * Transform3D(Basis(Vector3.BACK, a), Vector3.ZERO))
+		screw(up * Transform3D(Basis(Vector3.BACK, a), Vector3.ZERO) * Vector3(0.0256, 0, 0.0432), (up.basis * Vector3(cos(a), sin(a), 0)).normalized(), 0.0024)
+	# fuse
+	turn("steel", [Vector2(0.0118, 0.049), Vector2(0.0118, 0.0545), Vector2(0.0105, 0.0560), Vector2(0.0090, 0.0560), Vector2(0.0090, 0.0665), Vector2(0.0080, 0.0680), Vector2(0.0, 0.0680)], up, 36)
+	# lever, folded down over the side
+	box("metal", Vector3(0.0080, 0.0700, 0.0), Vector3(0.0360, 0.0024, 0.0125), 0.0008)
+	box("metal", Vector3(0.0000, 0.0, 0.0), Vector3(0.0024, 0.0220, 0.0125), 0.0008, Transform3D(Basis(Vector3.BACK, 0.42), Vector3(0.0300, 0.0612, 0.0)))
+	box("metal", Vector3(0.0342, 0.0180, 0.0), Vector3(0.0024, 0.0680, 0.0125), 0.0008)
+	box("paint", Vector3(0.0355, 0.0080, 0.0), Vector3(0.0004, 0.0300, 0.0050), 0.0)
+	# pin and ring
+	turn("steel", [Vector2(0.0, -0.016), Vector2(0.0014, -0.016), Vector2(0.0014, 0.016), Vector2(0.0, 0.016)], Transform3D(Basis.IDENTITY, Vector3(0, 0.0620, 0.0)), 14)
+	var ringxf := Transform3D(Basis(Vector3.UP, 0.35), Vector3(0.0, 0.0500, 0.0185))
+	for i in 22:
+		var a := TAU * i / 22.0
+		box("steel", Vector3(0.0125, 0, 0), Vector3(0.0018, 0.0040, 0.0018), 0.0004, ringxf * Transform3D(Basis(Vector3.BACK, a), Vector3.ZERO))
+	text("6 SEC", 0.0085, Transform3D(Basis.IDENTITY, Vector3(0, -0.0500, 0.0262)))
 
 ## Folding steel wall that a fighter can carry: three plates, a window of armoured glass, props at the back.
 func _wall() -> void:

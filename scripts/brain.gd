@@ -39,6 +39,7 @@ var sneak := 0.0
 var ears := 0.0
 var dance_t := 0.0
 var dance_roll := 1.5
+var pal: Actor           # 4 vs 4: somebody of my team I stay close to
 
 func setup(a: Actor, f: Actor, diff: Dictionary) -> void:
 	me = a
@@ -50,7 +51,19 @@ func setup(a: Actor, f: Actor, diff: Dictionary) -> void:
 	listen(foe)
 
 func listen(a: Actor) -> void:
-	a.fired.connect(_on_heard.bind(a))
+	if not a.fired.is_connected(_on_heard):
+		a.fired.connect(_on_heard.bind(a))
+
+## To the other side's base, or at least part of the way.
+func push(base: Vector3) -> void:
+	var at := me.global_position.lerp(base, randf_range(0.45, 0.9)) + Vector3(randf_range(-12, 12), 0, randf_range(-12, 12))
+	var bd := 1e9
+	for p in spots:
+		var q := p.distance_squared_to(at)
+		if q < bd:
+			bd = q
+			last_pos = p
+	lost_t = 1.0
 
 func new_round() -> void:
 	seen = false
@@ -112,7 +125,7 @@ func _can_see() -> bool:
 	return not me.ray(e, foe.eye(), Actor.L_WORLD) or not me.ray(e, foe.global_position + Vector3.UP * 0.9, Actor.L_WORLD)
 
 func _physics_process(delta: float) -> void:
-	if me == null or me.dead or me.frozen or foe.dead:
+	if me == null or me.dead or me.stuck() or foe.dead:
 		if me:
 			me.wish = Vector3.ZERO
 			me.want_walk = false
@@ -225,13 +238,15 @@ func _items(dist: float) -> void:
 		if me.place_barrier():
 			hold_t = 2.2
 			barrier_t = 8.0
-	if nade_t <= 0.0 and me.items.grenade > 0 and last_pos != Vector3.INF:
-		nade_t = randf_range(3.0, 7.0)
+	if nade_t <= 0.0 and me.items.grenade + me.items.stun > 0 and last_pos != Vector3.INF:
+		nade_t = randf_range(6.0, 13.0)
 		var g := me.global_position.distance_to(last_pos)
-		if g > 8.0 and g < 26.0 and lost_t < 4.0 and randf() < d.nades and (not seen or randf() < 0.35):
-			_lob(last_pos + (last_vel * 0.4 if seen else Vector3.ZERO))
+		if g > 8.0 and g < 26.0 and lost_t < 4.0 and randf() < d.nades * 0.7 and (not seen or randf() < 0.35):
+			var stun: bool = me.items.stun > 0 and foe.stun_t <= 0.0 and (me.items.grenade <= 0 or randf() < 0.5)
+			if stun or me.items.grenade > 0:
+				_lob(last_pos + (last_vel * 0.4 if seen else Vector3.ZERO), "stun" if stun else "grenade")
 
-func _lob(at: Vector3) -> void:
+func _lob(at: Vector3, kind: String) -> void:
 	var from := me.eye()
 	var to := at - from
 	var fl := Vector3(to.x, 0, to.z)
@@ -241,7 +256,7 @@ func _lob(at: Vector3) -> void:
 	# Make sure the first metres of the arc are clear.
 	if me.ray(from, from + v.normalized() * 3.5, Actor.L_WORLD):
 		return
-	me.throw_grenade(v)
+	me.throw_grenade(v, kind)
 
 func _go(to: Vector3) -> void:
 	goal = to
@@ -250,6 +265,9 @@ func _go(to: Vector3) -> void:
 func _wander() -> Vector3:
 	if spots.is_empty():
 		return me.global_position
+	if pal and is_instance_valid(pal) and not pal.dead and randf() < 0.75:
+		var near := Array(spots).filter(func(p: Vector3) -> bool: return p.distance_squared_to(pal.global_position) < 120.0)
+		if not near.is_empty(): return near.pick_random()
 	return spots[randi() % spots.size()]
 
 func _move_logic(delta: float, dist: float) -> void:

@@ -16,7 +16,7 @@ var _shot_i := 0
 const GUNS := ["ak47", "m4a1", "mp5", "mac10", "shotgun", "m700", "m14", "m1911", "deagle"]
 const NAMES := ["rpg7_0", "explosion0", "explosion1", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
 	"slide0", "slide1", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
-	"shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath"]
+	"shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath", "zap", "shock"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

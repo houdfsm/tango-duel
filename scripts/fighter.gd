@@ -2,7 +2,15 @@ class_name Fighter extends Node3D
 ## A human soldier: motion-captured legs, an upper body that aims, hands on the gun, dances, ragdoll death.
 
 const LOOKS := ["soldier", "swat"]
+## The two teams to choose from: id, name, one line about them.
+const MOGGERS := [["marlo", "MARLO", "Streams every kill. The chat goes wild."], ["elchico", "EL CHICO", "Cheekbones that cut glass. And bullets."], ["clavicle", "CLAVICLE", "Never skips a day. Shoulders like a door."], ["mewtiful", "MEWTIFUL", "Tongue up, chin out, crown on. Does not talk, he mews."]]
+const BRAINROT := [["triplet", "TRIPLE T", "Knocks three times. The third one is with the bat."], ["cappuccina", "CAPPUCCINA", "Dances on tiptoe and serves it hot."], ["tralalero", "TRALALERO", "Three legs, three sneakers, too many teeth."], ["chimpanzini", "CHIMPANZINI", "Half ape, half banana, fully armed."]]
+const TEAMS := ["MOGGERS", "BRAINROT"]
+const TEAM_COL := [Color("ffc94d"), Color("ff6fb0")]
 const SCALE := 0.96
+## The hollow of the right shoulder on the resting body: here the stock of a rifle sits. CHEST: how far some people stick out there.
+const POCKET := Vector3(-0.072, 1.452, 0.084)
+const CHEST := {soldier = 0.115, swat = 0.115, triplet = 0.142, cappuccina = 0.042, chimpanzini = 0.135}
 ## animation, name on screen, liveliest moment to start from (seconds), speed
 const DANCES := [["dance_wild", "GO WILD", 16.0, 1.2], ["dance_groove", "GROOVE", 9.0, 1.7], ["dance_silly", "SILLY", 7.5, 1.25], ["dance_smooth", "SMOOTH", 5.5, 1.2], ["dance_cool", "COOL MOVES", 21.0, 1.35], ["cheer", "CHEER", 0.0, 1.2], ["clap", "SLOW CLAP", 0.0, 1.0], ["wave", "WAVE", 0.0, 1.0]]
 
@@ -43,17 +51,59 @@ var _disco: OmniLight3D
 var _head_c := Vector3.ZERO
 var _b := {}
 var _overlay: ShaderMaterial
+var _glow := 0.0
+var _shock: ShaderMaterial    # lightning while paralyzed
+var _shocked := false
+var _spark_t := 0.0
+var _lean := Vector3.ZERO     # the body leans into the way it speeds up, and back when it brakes
+var _was := Vector3.ZERO
+var _foot := {L = 0.0, R = 0.0}      # how far each foot goes up or down to stand on the ground
+var _foot_n := {L = Vector3.UP, R = Vector3.UP}
+var _near_wall := 0.0
+var _stance := 0.0            # 1 = side on behind a rifle, 0 = facing the target
+var _wrap := 1.0              # the left hand is around the fore-end (1) or busy with the magazine (0)
 
 static var _moves: AnimationLibrary
 
 static func release() -> void:
 	_moves = null
 
+## Everybody of both teams: id -> [team, name, line]
+static func cast() -> Dictionary:
+	var d := {}
+	for t in 2:
+		for e: Array in [MOGGERS, BRAINROT][t]: d[e[0]] = [t, e[1], e[2]]
+	return d
+
+static func team_of(id: String) -> int:
+	return cast().get(id, [0])[0]
+
+static func name_of(id: String) -> String:
+	return cast().get(id, [0, id.to_upper()])[1]
+
+## A skin that exists, whatever a settings file or another player says.
+static func known(id: Variant) -> String:
+	return id if id is String and cast().has(id) else MOGGERS[0][0]
+
+## The skins of one team, without the ones in `taken`.
+static func unused(team: int, taken := []) -> Array:
+	return [MOGGERS, BRAINROT][team].map(func(e: Array) -> String: return e[0]).filter(func(id: String) -> bool: return not id in taken)
+
+## The same in random order.
+static func some(team: int, taken := []) -> Array:
+	var l := unused(team, taken)
+	l.shuffle()
+	return l
+
 static func make(which: String) -> Node3D:
 	var n: Node3D = (load("res://assets/fighters/%s.scn" % which) as PackedScene).instantiate()
 	for m: MeshInstance3D in n.get_node("Skel").get_children():
 		for s in m.mesh.get_surface_count():
-			m.set_surface_override_material(s, Mats.skin("res://assets/fighters/%s_%s" % [which, m.mesh.surface_get_name(s)], 1.0, (Color(0.88, 0.96, 1.0) if m.mesh.surface_get_name(s) == "head" else Color(0.95, 0.98, 0.96)) if which == "soldier" else Color(1.25, 1.27, 1.32)))
+			var part: String = m.mesh.surface_get_name(s)
+			var tint := Color.WHITE
+			if which == "soldier": tint = Color(0.88, 0.96, 1.0) if part == "head" else Color(0.95, 0.98, 0.96)
+			elif which == "swat": tint = Color(1.25, 1.27, 1.32)
+			m.set_surface_override_material(s, Mats.skin("res://assets/fighters/%s_%s" % [which, part], 1.0, tint))
 	return n
 
 func _init(a: Actor, which := "soldier") -> void:
@@ -110,15 +160,32 @@ func _ready() -> void:
 
 ## Thin glow around the edge so an enemy never melts into the background.
 func outline(c: Color, strength: float) -> void:
-	if strength <= 0.0:
-		_mesh.material_overlay = null
-		return
+	_glow = strength
 	if _overlay == null:
 		_overlay = ShaderMaterial.new()
 		_overlay.shader = load("res://scripts/rim.gdshader")
 	_overlay.set_shader_parameter("tint", c)
 	_overlay.set_shader_parameter("strength", strength)
-	_mesh.material_overlay = _overlay
+	_cover()
+
+func _cover() -> void:
+	_mesh.material_overlay = _shock if _shocked else (_overlay if _glow > 0.0 else null)
+
+## Lightning crawls over a paralyzed body.
+func _electric(delta: float) -> void:
+	var on := actor.stun_t > 0.0 and not actor.dead
+	if on != _shocked:
+		_shocked = on
+		if _shock == null: _shock = Fx.shock(5.0)
+		_cover()
+	if not on:
+		return
+	_spark_t -= delta
+	if _spark_t <= 0.0:
+		_spark_t = randf_range(0.25, 0.6)
+		var at := global_position + Vector3(randf_range(-0.25, 0.25), randf_range(0.5, 1.5), randf_range(-0.25, 0.25)) * actor.size
+		if not first_person: Fx.burst("blue", at)
+		Sfx.play_at("shock", at, -2.0)
 
 func set_ghost(on: bool) -> void:
 	ghost = on
@@ -174,6 +241,9 @@ func dance(id: String) -> void:
 		add_child(_disco)
 	_disco.visible = true
 
+func lights_off() -> void:
+	if _disco: _disco.visible = false
+
 func stop_emote() -> void:
 	emote = ""
 	if _disco:
@@ -216,8 +286,11 @@ func _build_limp() -> void:
 		pb.add_child(c)
 		_limp.add_child(pb)
 
-func die(push: Vector3) -> void:
+## `push`: where the shot came from and how hard it was. The part that was hit flies, the rest is dragged along.
+func die(push: Vector3, head := false, blast := false) -> void:
 	_resting = false
+	_shocked = false
+	_cover()
 	emote = ""
 	if _disco:
 		_disco.visible = false
@@ -231,10 +304,21 @@ func die(push: Vector3) -> void:
 	_limp_on = true
 	_mod.active = false
 	_limp.physical_bones_start_simulation()
+	var hit := "Head" if head else ("Spine1" if randf() < 0.7 else "Pelvis")
+	var side := push.cross(Vector3.UP).normalized() * randf_range(-1.0, 1.0)
+	var i := 0
 	for pb in _limp.get_children():
 		if pb is PhysicalBone3D:
-			pb.linear_velocity = actor.velocity * 0.6 + push * randf_range(1.6, 2.6)
-			pb.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-2, 2), randf_range(-2, 2))
+			var n: String = LIMP[i][0]
+			i += 1
+			var k := 1.0
+			if not blast:
+				if n == hit: k = 1.9
+				elif n == "Spine1" or n == "Pelvis": k = 0.85
+				elif "Thigh" in n or "Calf" in n: k = 0.3
+				else: k = 0.7
+			pb.linear_velocity = actor.velocity * 0.9 + push * k * randf_range(0.85, 1.15) + (Vector3.UP * push.length() * 0.35 if blast else Vector3.ZERO)
+			pb.angular_velocity = Vector3.UP.cross(push) * 0.5 * k + side * 1.5 + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1))
 	_drop_gun(push)
 
 func _drop_gun(push: Vector3) -> void:
@@ -257,7 +341,7 @@ func _drop_gun(push: Vector3) -> void:
 	var at: Transform3D = wpn.node.global_transform.orthonormalized()
 	Fx.root.add_child(r)
 	r.global_transform = at
-	r.linear_velocity = push * 1.5 + Vector3(randf_range(-1, 1), 2.0, randf_range(-1, 1))
+	r.linear_velocity = actor.velocity * 0.6 + push * 0.5 + Vector3(randf_range(-1, 1), 2.0, randf_range(-1, 1))
 	r.angular_velocity = Vector3(randf_range(-5, 5), randf_range(-5, 5), randf_range(-5, 5))
 	wpn.node.visible = false
 	r.create_tween().tween_callback(r.queue_free).set_delay(12.0)
@@ -291,6 +375,8 @@ func _process(delta: float) -> void:
 	if rest_now:
 		global_transform = Transform3D(Basis(Vector3.UP, actor.yaw + PI).scaled(Vector3.ONE * SCALE * actor.size), actor.global_position)
 		return
+	_electric(delta)
+	_ground(delta, cm)
 	var v := Vector3(actor.velocity.x, 0, actor.velocity.z)
 	var lv := Basis(Vector3.UP, -actor.yaw) * v
 	_speed = lerpf(_speed, lv.length(), minf(1.0, delta * 12.0))
@@ -326,8 +412,12 @@ func _process(delta: float) -> void:
 				rate = sp / 1.4
 			if back:
 				rate = -rate
+			want -= 0.12 * _stance
+		else:
+			want = -0.34 * _stance
 		if actor.slide_f > 0.3:
 			id = "idle"
+			want = 0.0
 		if _air > 0.5:
 			rate *= 0.25
 		if anim.current_animation != id:
@@ -347,6 +437,34 @@ func _process(delta: float) -> void:
 	_leg = lerp_angle(_leg, want, minf(1.0, delta * 10.0))
 	var s := SCALE * actor.size
 	global_transform = Transform3D(Basis(Vector3.UP, actor.yaw + _leg + PI).scaled(Vector3.ONE * s), actor.get_global_transform_interpolated().origin)
+
+## Close fighters put their feet on kerbs, slopes and rubble, and keep the weapon out of the wall.
+func _ground(delta: float, cm: Camera3D) -> void:
+	var acc := (Vector3(actor.velocity.x, 0, actor.velocity.z) - _was) / maxf(delta, 0.004)
+	_was = Vector3(actor.velocity.x, 0, actor.velocity.z)
+	_lean = _lean.lerp(acc.limit_length(40.0) * 0.0042, minf(1.0, delta * 7.0))
+	if cm == null or cm.global_position.distance_squared_to(global_position) > 324.0 or emote != "" and _aim <= 0.01:
+		_foot = {L = 0.0, R = 0.0}
+		_near_wall = 0.0
+		return
+	if Engine.get_process_frames() % 2 == 0:
+		return
+	var up := Vector3.UP
+	for d: String in ["L", "R"]:
+		var h := 0.0
+		var n := up
+		if actor.on_ground() and actor.slide_f < 0.1:
+			var p := (global_transform * sk.get_bone_global_pose(_b[d + " Foot"])).origin
+			var g := actor.ray(Vector3(p.x, actor.global_position.y + 0.55, p.z), Vector3(p.x, actor.global_position.y - 0.45, p.z), Actor.L_WORLD)
+			if g and (g.normal as Vector3).y > 0.6:
+				h = clampf((g.position as Vector3).y - actor.global_position.y, -0.32, 0.42)
+				n = g.normal
+		var k := minf(1.0, delta * 26.0)
+		_foot[d] = lerpf(_foot[d], h, k)
+		_foot_n[d] = (_foot_n[d] as Vector3).lerp(n, k).normalized()
+	var a := actor.eye() - up * 0.15
+	var w := actor.ray(a, a + actor.aim() * 1.0, Actor.L_WORLD)
+	_near_wall = lerpf(_near_wall, clampf(1.0 - (a.distance_to(w.position) - 0.35) / 0.6, 0.0, 1.0) if w else 0.0, minf(1.0, delta * 20.0))
 
 ## A rotation of the aiming body, expressed for the model (which faces +Z).
 func _turn(yaw: float, pitch: float, roll := 0.0) -> Basis:
@@ -370,8 +488,16 @@ func _pose(_delta: float) -> void:
 	var k := smoothstep(0.0, 1.0, _aim)
 	# crouch: drop the hips but keep the feet where the animation put them
 	var sl := smoothstep(0.0, 1.0, actor.slide_f)
-	var low := lerpf(_crouch * 0.42, 0.66, sl)
-	if low > 0.01 or _air > 0.01:
+	var sink := minf(0.0, minf(_foot.L, _foot.R)) / (SCALE * actor.size)      # the hips follow the lower foot
+	var low := lerpf(_crouch * 0.42, 0.66, sl) - sink
+	var tilt := (global_basis.orthonormalized().inverse() * _lean) * (1.0 - sl)
+	if tilt.length() > 0.004:
+		# lean from the feet up; the shoulders and the weapon stay on the target
+		var q := Basis(Vector3.UP.cross(tilt).normalized(), minf(tilt.length(), 0.16))
+		var hip := sk.get_bone_global_pose(_b[""])
+		sk.set_bone_pose_position(_b[""], q * hip.origin)
+		rig.face(_b[""], q * hip.basis)
+	if low > 0.01 or _air > 0.01 or absf(_foot.L) > 0.01 or absf(_foot.R) > 0.01:
 		var feet := {}
 		for d: String in ["L", "R"]:
 			feet[d] = sk.get_bone_global_pose(_b[d + " Foot"])
@@ -382,18 +508,21 @@ func _pose(_delta: float) -> void:
 			var sg := 1.0 if d == "L" else -1.0
 			f.origin.x += sg * _crouch * 0.05
 			f.origin.z += _crouch * (0.16 if d == "L" else -0.2) * (1.0 - clampf(_speed, 0.0, 1.0))
-			f.origin.y += _air * (0.2 if d == "L" else 0.32)
+			f.origin.y += _air * (0.2 if d == "L" else 0.32) + _foot[d] / (SCALE * actor.size) * (1.0 - _air)
 			if sl > 0.0:
 				# sliding: one leg stretched out ahead, the other tucked under
 				f.origin = f.origin.lerp(Vector3(0.1 * sg, 0.12 if d == "L" else 0.06, 0.86 if d == "L" else 0.3), sl)
 			rig.reach("leg" + d, f.origin, Vector3(0.12 * sg, 0.1 + sl * 1.2, 1.0))
-			rig.face(_b[d + " Foot"], f.basis)
+			var n: Vector3 = global_basis.orthonormalized().inverse() * (_foot_n[d] as Vector3)
+			rig.face(_b[d + " Foot"], (Basis(Quaternion(Vector3.UP, n)) if n.y < 0.999 else Basis.IDENTITY) * f.basis)
 	var w := actor.weapon()
 	var pistol: bool = w.id in ["m1911", "deagle"]
 	var small: bool = pistol or w.id == "mac10"
+	var rifle: bool = wpn.has("butt")
 	var pitch := clampf(actor.pitch, -1.2, 1.2)
 	var yw := -_leg
-	var blade := 0.0 if small else -0.42
+	_stance = move_toward(_stance, 1.0 if rifle else (0.5 if w.kind == "melee" or w.id == "rpg7" else 0.0), _delta * 4.0)
+	var blade := 0.0 if small else (-0.8 if w.id == "shotgun" else -0.62) if rifle else -0.42
 	if w.kind == "melee": blade = -0.15 + (0.5 * Motion.bump(_swing, w.wait, 0.25) * _swing_side if _swing >= 0.0 and not _strong else 0.0)
 	# spine: square up to the target while keeping a little of the run's sway
 	for e: Array in [["Spine1", 0.55], ["Spine2", 1.0]]:
@@ -401,17 +530,27 @@ func _pose(_delta: float) -> void:
 		var goal := _turn((yw + blade) * e[1], pitch * 0.45 * e[1] - 0.1 - _crouch * 0.18 * e[1] + sl * 0.5 * e[1]) * rig.rest[b].basis
 		var now := sk.get_bone_global_pose(b).basis
 		rig.face(b, now.orthonormalized().slerp(goal.orthonormalized(), 0.86 * k))
-	var hg := _turn(yw, pitch * 0.85, 0.06 if not small else 0.0) * rig.rest[_b["Head"]].basis
+	if actor.stun_t > 0.0: pitch = -0.35 + sin(t * 61.0) * 0.02
+	var g := _turn(yw, 0.0) * Basis(Vector3.UP, PI)      # aim frame: -Z forward, +X right
+	var gp := g * Basis(Vector3.RIGHT, pitch)
+	# behind a rifle the shoulders come up and the cheek goes down to the stock
+	var cheek: float = (0.3 if rifle else (0.1 if w.id == "rpg7" else 0.0)) * (1.0 - 0.6 * _low) * k
+	if rifle or small:
+		rig.shrug("L", g, 0.06 * k, ((0.42 if w.id == "shotgun" else 0.3) if rifle else 0.16) * k)
+		rig.shrug("R", g, (0.16 if rifle else 0.06) * k, (0.1 if rifle else 0.16) * k)
+	if cheek > 0.0:
+		var nb: int = _b["Neck"]
+		var ng := _turn(yw + blade * 0.3, pitch * 0.65 - 0.5 * cheek, -cheek * 0.5) * rig.rest[nb].basis
+		rig.face(nb, sk.get_bone_global_pose(nb).basis.orthonormalized().slerp(ng.orthonormalized(), k))
+	var hg := _turn(yw - cheek * 0.12, pitch * 0.85, -cheek + (sin(t * 77.0) * 0.03 if actor.stun_t > 0.0 else 0.0)) * rig.rest[_b["Head"]].basis
 	rig.face(_b["Head"], sk.get_bone_global_pose(_b["Head"]).basis.orthonormalized().slerp(hg.orthonormalized(), k))
 	if not wpn.has("node") or k < 0.35:
 		return
 	# the gun hangs from the shoulders and points where the fighter aims
-	var g := _turn(yw, 0.0) * Basis(Vector3.UP, PI)      # aim frame: -Z forward, +X right
-	var gp := g * Basis(Vector3.RIGHT, pitch)
 	var neck := sk.get_bone_global_pose(_b["Neck"]).origin
 	var off := Vector3(0.075, -0.045, -0.31)
 	if small: off = Vector3(0.03, -0.02, -0.5 if pistol else -0.42)
-	elif w.id == "rpg7": off = Vector3(0.13, 0.03, -0.24)
+	elif w.id == "rpg7": off = Vector3(0.145, -0.085, -0.24)      # the tube lies on the shoulder
 	var rx := _kick * 0.1
 	var ry := 0.0
 	var rz := 0.0
@@ -419,13 +558,20 @@ func _pose(_delta: float) -> void:
 	var relaxed := actor.frozen or (actor.last_shot < t - 2.5 and not actor.ads and not actor.alert)
 	_low = move_toward(_low, 1.0 if relaxed else 0.0, _delta * 5.0)
 	if w.kind != "melee":
-		off += Vector3(-0.02, -0.16, 0.05) * _low
+		if not rifle: off += Vector3(-0.02, -0.16, 0.05) * _low
 		rx -= 0.5 * _low
 		ry += 0.35 * _low
 	var use := actor.use_t > 0.0
 	if use:
 		off += Vector3(0.05, -0.22, 0.06)
 		rx -= 0.75
+	if _near_wall > 0.01 and w.kind != "melee":
+		off += Vector3(0.0, -0.05, 0.17) * _near_wall
+		rx += 0.35 * _near_wall
+	if actor.stun_t > 0.0:      # cramped and shaking
+		off += Vector3(sin(t * 71.0), sin(t * 83.0), sin(t * 59.0)) * 0.006 + Vector3(-0.02, -0.12, 0.08)
+		rx += -0.6 + sin(t * 67.0) * 0.03
+		ry += 0.3
 	if actor.equip_t > 0.0:
 		off.y -= actor.equip_t * 0.5
 		rx -= actor.equip_t * 1.5
@@ -443,6 +589,13 @@ func _pose(_delta: float) -> void:
 		var snap := clampf(_kick * 1.6 - 0.6, 0.0, 1.0) if w.id != "m700" else 0.0
 		wpn.bolt.position = (wpn.bolt_rest as Vector3) + Vector3(0, 0, maxf(snap, m.get("bolt", 0.0)) * float(wpn.get("travel", 0.035)))
 	var gt := Transform3D(gp * Basis.from_euler(Vector3(rx, ry, rz)), neck + gp * off)
+	if rifle:
+		# everything turns around the stock, and the stock stays in the shoulder
+		var sp := sk.get_bone_global_pose(_b["Spine2"])
+		var at := POCKET
+		at.z = CHEST.get(look, POCKET.z)
+		at = sp * (rig.rest[_b["Spine2"]].affine_inverse() * at)
+		gt.origin = at + gp * (off - Vector3(0.075, -0.045, -0.31)) - gt.basis * (wpn.butt as Vector3)
 	if w.kind == "melee":
 		var q := Motion.blade(w, _strong, _swing_side, _swing)
 		q.origin += Vector3(0.0, 0.10 - (0.35 if use else 0.0) - actor.equip_t * 0.6, -0.02)
@@ -457,7 +610,7 @@ func _pose(_delta: float) -> void:
 		rig.grab("R", gt.origin, gb * Vector3(-0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), g * Vector3(0.75, -1.0, 0.35), 0.022, 0.07)
 		rig.curl("R", 0.98, 0.92, 0.75)
 	else:
-		rig.grab("R", gt.origin, gb * Vector3(0.42 if pistol else 0.0, -steep, -0.9 if pistol else -1.0), gb * Vector3(0.05, 1.0, -steep), g * Vector3(0.75, -1.0, 0.35), wpn.get("thick", 0.026), 0.07)
+		rig.grab("R", gt.origin, gb * Vector3(0.42 if pistol else 0.0, -steep, -0.9 if pistol else -1.0), gb * Vector3(0.05, 1.0, -steep), g * (Vector3(0.5, -1.0, 0.25) if rifle else Vector3(0.75, -1.0, 0.35)), wpn.get("thick", 0.026), 0.07)
 		rig.curl("R", 0.85, 0.45, 0.55)
 	var elbow := g * Vector3(-0.55, -1.0, 0.1)
 	medkit.visible = use and actor.use_kind == "medkit"
@@ -474,12 +627,20 @@ func _pose(_delta: float) -> void:
 	elif w.kind == "melee":
 		rig.grab("L", gt * Vector3(0, 0, 0.115), gb * Vector3(0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), elbow, 0.022, 0.07)
 		rig.curl("L", 0.98, -1.0, 0.75)
-	elif pistol:
+	elif small:
 		var a := Vector3(-0.012, -0.018, -0.012)
 		if not m.is_empty(): a = m.hand
 		rig.grab("L", gt * a, gb * Vector3(0.62, -0.02, -0.75), gb * Vector3(0.0, 1.0, -0.3), elbow, 0.036, 0.07)
 		rig.curl("L", 0.75, -1.0, 0.3)
 	else:
+		# the palm comes from below left, the fingers go around the fore-end
+		_wrap = move_toward(_wrap, 1.0 if m.is_empty() else 0.0, _delta * 6.0)
 		var a: Vector3 = wpn.left if m.is_empty() else m.hand
-		rig.grab("L", gt * a, gb * Vector3(0.66, 0.12, -0.74), gb * Vector3(-0.74, 0.1, -0.66), elbow, 0.03, 0.075)
-		rig.curl("L", 0.62, -1.0, 0.35)
+		var turn := 0.6 * _wrap
+		var palm := gb * Vector3(sin(turn), cos(turn), 0.0)
+		var f := (gb * Vector3(cos(turn), -sin(turn), -1.12 - 0.1 * _wrap)).normalized()
+		a.y += 0.024 * _wrap
+		if m.is_empty():
+			a.z = minf(a.z + 1.15 * rig.short("L", gt * a - f * 0.075 - palm * 0.03, 0.98 if w.id == "shotgun" else 0.9), maxf(a.z, (wpn.mag_hold as Vector3).z - 0.05))
+		rig.grab("L", gt * a, f, palm.cross(f), g * Vector3(-0.4, -1.0, 0.05), 0.032, 0.075)
+		rig.curl("L", lerpf(0.62, 0.85, _wrap), -1.0, 0.35)

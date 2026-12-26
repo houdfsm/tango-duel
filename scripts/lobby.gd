@@ -106,26 +106,22 @@ func _room() -> void:
 	r.add_child(copy)
 	var seats: Array = Net.roster.keys()
 	seats.sort()
+	var q: Dictionary = Net.room
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 24)
+	g.add_theme_constant_override("v_separation", 3)
 	_box.add_child(g)
-	for i in Net.MAX:
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 8)
-		h.custom_minimum_size.x = 308
-		g.add_child(h)
-		var c := ColorRect.new()
-		c.custom_minimum_size = Vector2(6, 26)
-		c.color = Net.COLORS[i] if i < seats.size() else Color(1, 1, 1, 0.12)
-		h.add_child(c)
-		if i < seats.size():
-			c.color = Net.COLORS[seats[i]]
-			h.add_child(UI.label(str(Net.roster[seats[i]].name) + ("   (HOST)" if seats[i] == 0 else "") + ("   YOU" if seats[i] == Net.me else ""), 20))
-		else:
-			h.add_child(UI.label("free place", 18, Color(1, 1, 1, 0.35), false))
+	if q.mode == Modes.SQUAD:        # the moggers on the left, the brainrots on the right
+		var side := [[], []]
+		for s: int in seats: side[Net.roster[s].team].append(s)
+		for t in 2: g.add_child(UI.label("TEAM " + Fighter.TEAMS[t], 20, Fighter.TEAM_COL[t]))
+		for i in Net.SIDE:
+			for t in 2: g.add_child(_seat(side[t][i] if i < side[t].size() else -1, Fighter.TEAM_COL[t], "bot"))
+	else:
+		for i in Net.MAX:
+			g.add_child(_seat(seats[i] if i < seats.size() else -1, Net.COLORS[seats[i]] if i < seats.size() else Color.WHITE, "free place"))
 	_box.add_child(HSeparator.new())
-	var q: Dictionary = Net.room
 	var pick := func(title: String, names: Array, cur: int, cb: Callable) -> void:
 		var h := _row()
 		var t := UI.label(title, 18, Color(1, 1, 1, 0.6))
@@ -141,14 +137,40 @@ func _room() -> void:
 			h.add_child(UI.label(names[cur], 21))
 	pick.call("GAME", Modes.LIST.map(func(m: Dictionary) -> String: return m.name), q.mode, func(i: int) -> void: Net.set_room("mode", i))
 	pick.call("ARENA", Arena.MAPS.map(func(m: Dictionary) -> String: return m.name), q.map, func(i: int) -> void: Net.set_room("map", i))
-	if q.mode != Modes.SURVIVAL:
+	if q.mode not in [Modes.SURVIVAL, Modes.SQUAD]:
 		pick.call("SIDES", ["EVERYONE ALONE", "TWO TEAMS", "TOGETHER VS BOTS"], q.sides, func(i: int) -> void: Net.set_room("sides", i))
-	if q.sides == Net.COOP:
+	if q.sides == Net.COOP or q.mode == Modes.SQUAD:
 		pick.call("BOTS", Game.DIFFS.map(func(m: Dictionary) -> String: return m.name), q.diff, func(i: int) -> void: Net.set_room("diff", i))
 	if Net.host:
-		var go := UI.button("START" if Net.can_start() else "WAITING FOR A FRIEND TO JOIN", Net.start, true, 30)
+		var go := UI.button(("START" if Net.roster.size() > 1 else "START WITH BOTS") if Net.can_start() else "WAITING FOR A FRIEND TO JOIN", Net.start, true, 30)
 		go.disabled = not Net.can_start()
 		_box.add_child(go)
 	else:
 		_text("The host starts the game. If one is already running, you drop straight into it.", 20, UI.ACC2, true)
-	_box.add_child(UI.button("CLOSE THE ROOM" if Net.host else "LEAVE", func() -> void: Net.leave()))
+	var end := _row()
+	for b: Button in [UI.button("CHANGE FIGHTER", func() -> void: get_tree().current_scene.fighters()), UI.button("CLOSE THE ROOM" if Net.host else "LEAVE", func() -> void: Net.leave())]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		end.add_child(b)
+
+## One place in the room: colour, face and name of whoever sits there.
+func _seat(s: int, col: Color, empty: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	h.custom_minimum_size = Vector2(308, 30)
+	var c := ColorRect.new()
+	c.custom_minimum_size = Vector2(6, 28)
+	c.color = col if s >= 0 else Color(1, 1, 1, 0.12)
+	h.add_child(c)
+	if s < 0:
+		h.add_child(UI.label(empty, 18, Color(1, 1, 1, 0.35), false))
+		return h
+	var who: Dictionary = Net.roster[s]
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/ui/face_%s.png" % Fighter.known(who.wear))
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(30, 30)
+	h.add_child(pic)
+	h.add_child(UI.label(str(who.name) + ("   (HOST)" if s == 0 else "") + ("   YOU" if s == Net.me else ""), 20))
+	return h

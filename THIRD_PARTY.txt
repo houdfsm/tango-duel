@@ -6,13 +6,17 @@ Characters and motion-captured animations
   Microsoft Rocketbox Avatar Library - https://github.com/microsoft/Microsoft-Rocketbox
   Used under the MIT License (full text at the end of this file).
   Changes: textures resized and repacked, animations trimmed to loops.
+  MARLO, EL CHICO, CLAVICLE and MEWTIFUL are people from this library with a new face shape, new colours, and their own
+  hats, glasses, crowns and jewellery. CAPPUCCINA uses the arms and shoulders of one of them.
+  Everything else about CAPPUCCINA, and all of TRIPLE T, TRALALERO and CHIMPANZINI, was modelled for this game (tools/people).
+  The fighters are jokes about internet culture. They are not real people, and nobody named here has anything to do with this game.
 
 Weapons (all CC0 1.0, public domain)
   AK-47, MP5, MAC-10, M14, M700, M1911: "Classic Weapons Pack" by Stein Indie - https://stein-indie.itch.io/classic-weapons-pack
   M4A1, pump shotgun, frag grenade: "Free CC0 Guns & Explosives Pack" by 3dmodelscc0 - https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack
   RPG-7: "Low Poly RPG7" on OpenGameArt - https://opengameart.org/content/low-poly-rpg7
 
-  Desert Eagle, combat knife, armour plate, medkit, steel wall and cartridges: made for this game (tools/bake_gear.gd)
+  Desert Eagle, combat knife, armour plate, medkit, steel wall, paralyze grenade and cartridges: made for this game (tools/bake_gear.gd)
 
 Katana, textures, skies and props
   Poly Haven - https://polyhaven.com (CC0 1.0)

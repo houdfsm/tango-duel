@@ -65,6 +65,22 @@ func _physics_process(delta: float) -> void:
 		Sfx.play_at("shield_hit", h.position, -10.0)
 	queue_free()
 
+const ZAP_R := 5.5
+
+## A paralyze grenade goes off. Every computer decides for the fighters that belong to it, so nobody is
+## caught somewhere they never were on their own screen. `told`: somebody else threw it.
+static func zap(pos: Vector3, by: Actor, told := false) -> void:
+	Fx.zap(pos)
+	if not told: by._tell("zap", [by.aid, pos])
+	for v: Actor in [by] + by.foes:
+		if v == null or v.dead:
+			continue
+		var c := v.global_position + Vector3.UP * 0.9 * v.size
+		if c.distance_to(pos) > ZAP_R or by.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos, c, Actor.L_WORLD)):
+			continue
+		if v != by and not told and v.stun_t <= 0.0 and v.stun_safe <= 0.0: by.caught.emit(v)
+		v.paralyze()
+
 static func explode(pos: Vector3, by: Actor, dmg: float, radius: float, wname: String) -> void:
 	Fx.boom(pos)
 	by._tell("boom", [by.aid, pos])

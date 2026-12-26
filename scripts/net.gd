@@ -6,8 +6,9 @@ extends Node
 signal changed                  # somebody came, left, or the host changed the settings
 
 const MAX := 8
+const SIDE := 4                 # fighters on each side of 4 vs 4
 ## What a guest may report. Everything else only the host decides.
-const FROM_GUEST := ["shot", "swing", "rocket", "nade", "boom", "wall", "absorb", "hurt", "died", "grab", "stats", "style", "loaded", "ready"]
+const FROM_GUEST := ["shot", "swing", "rocket", "nade", "boom", "zap", "wall", "absorb", "hurt", "died", "grab", "stats", "style", "loaded", "ready"]
 const COLORS := [Color("46c3ff"), Color("ffa63d"), Color("6be58f"), Color("e07dff"), Color("ffe14d"), Color("ff7f9c"), Color("5ff0e0"), Color("c9c9d6")]
 ## Everyone alone, two teams, or all together against the bots.
 enum { ALONE, TEAMS, COOP }
@@ -16,9 +17,10 @@ var on := false                 # in a room
 var host := false
 var me := 0                     # my seat, 0 is the host
 var code := ""
-var roster := {}                # seat -> {name, peer}
+var roster := {}                # seat -> {name, peer, team, skin: what they chose, wear: what they play as}
 var room := {mode = 0, map = 0, diff = 1, sides = 0}
 var playing := false
+var solo := false               # 4 vs 4 alone with bots: a room nobody else can enter
 var game: Node                  # the running online match
 var busy := false               # connecting
 var notice := ""                # shown in the menu: why the last game ended
@@ -29,7 +31,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	(multiplayer as SceneMultiplayer).server_relay = false
 	multiplayer.peer_disconnected.connect(_on_gone)
-	multiplayer.connected_to_server.connect(func() -> void: _hello.rpc_id(1, my_name(), version()))
+	# the skin travels with the name, so rooms of other versions still understand the greeting and can say no
+	multiplayer.connected_to_server.connect(func() -> void: _hello.rpc_id(1, my_name() + "\n" + Game.cfg.skin, version()))
 	multiplayer.connection_failed.connect(func() -> void: leave("COULD NOT JOIN. CHECK THE CODE, AND THAT YOUR FRIEND'S ROOM IS STILL OPEN."))
 	multiplayer.server_disconnected.connect(func() -> void: leave("THE HOST CLOSED THE ROOM."))
 	_from_args.call_deferred()
@@ -85,9 +88,29 @@ func open_room() -> void:
 	on = true
 	host = true
 	me = 0
-	roster = {0: {name = my_name(), peer = 1, team = 0}}
-	room = {mode = Game.cfg.mode, map = Game.cfg.map, diff = Game.cfg.diff, sides = COOP if Game.cfg.mode == Modes.SURVIVAL else ALONE}
+	_enter_first()
 	changed.emit()
+
+func _enter_first() -> void:
+	roster = {0: {name = my_name(), peer = 1, team = 0, skin = Game.cfg.skin, wear = Game.cfg.skin}}
+	room = {mode = Game.cfg.mode, map = Game.cfg.map, diff = Game.cfg.diff, sides = ALONE}
+	_fix_sides()
+
+## Some modes only work one way.
+func _fix_sides() -> void:
+	if room.mode == Modes.SURVIVAL: room.sides = COOP
+	elif room.mode == Modes.SQUAD: room.sides = TEAMS
+
+## 4 vs 4 without friends. It is the same match as online, and bots take all the free places.
+func start_solo() -> void:
+	leave()
+	notice = ""
+	on = true
+	host = true
+	solo = true
+	me = 0
+	_enter_first()
+	start()
 
 ## Finds the code in whatever was pasted, even a whole message.
 static func find_code(s: String) -> String:
@@ -119,6 +142,7 @@ func leave(why := "") -> void:
 	on = false
 	host = false
 	playing = false
+	solo = false
 	roster = {}
 	code = ""
 	if multiplayer.multiplayer_peer and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
@@ -156,8 +180,11 @@ func _hello(who: String, ver: String) -> void:
 	var seat := 1
 	while roster.has(seat):
 		seat += 1
-	var n := clean(who).to_upper()
-	roster[seat] = {name = n if n != "" else "PLAYER%d" % (seat + 1), peer = peer, team = _small_team()}
+	var said := who.left(80).split("\n")
+	var n := clean(said[0]).to_upper()
+	var skin := Fighter.known(said[1] if said.size() > 1 else "")
+	roster[seat] = {name = n if n != "" else "PLAYER%d" % (seat + 1), peer = peer, team = 0, skin = skin, wear = skin}
+	_seat_in(seat, roster.keys())
 	_welcome.rpc_id(peer, seat)
 	_share()
 	if playing and not (game and game.over):      # straight into the game that is running
@@ -180,17 +207,64 @@ func _lobby(r: Dictionary, s: Dictionary) -> void:
 	changed.emit()
 
 func _take_room(s: Dictionary) -> void:
-	room = {mode = clampi(s.mode, 0, 3), map = clampi(s.map, 0, Arena.MAPS.size() - 1), diff = clampi(s.diff, 0, 3), sides = clampi(s.sides, 0, 2)}
+	room = {mode = clampi(s.mode, 0, Modes.LIST.size() - 1), map = clampi(s.map, 0, Arena.MAPS.size() - 1), diff = clampi(s.diff, 0, 3), sides = clampi(s.sides, 0, 2)}
 
 func _share() -> void:
+	if not playing: _line_up()
 	_lobby.rpc(roster, room)
 	changed.emit()
 
 func set_room(k: String, v: Variant) -> void:
 	room[k] = v
-	if room.mode == Modes.SURVIVAL:
-		room.sides = COOP
+	_fix_sides()
 	_share()
+
+# --- who plays as whom ----------------------------------------------------------------
+
+## Another fighter for yourself, while everybody is still in the room.
+func set_skin(id: String) -> void:
+	if host:
+		_wear_skin(0, id)
+	elif on:
+		_will_wear.rpc_id(1, id)
+
+@rpc("any_peer", "reliable")
+func _will_wear(id: String) -> void:
+	if not host:
+		return
+	for s: int in roster:
+		if roster[s].peer == multiplayer.get_remote_sender_id():
+			_wear_skin(s, id)
+
+func _wear_skin(s: int, id: String) -> void:
+	roster[s].skin = Fighter.known(id)
+	_share()
+
+## Gives everybody their side, in the order they came in.
+func _line_up() -> void:
+	var seats: Array = roster.keys()
+	seats.sort()
+	for i in seats.size():
+		_seat_in(seats[i], seats.slice(0, i))
+
+## The side of one player, looking at the ones who already have theirs. In 4 vs 4 your fighter decides it;
+## when that side is full, you play as somebody from the other one for this match.
+func _seat_in(s: int, others: Array) -> void:
+	var q: Dictionary = roster[s]
+	q.wear = q.skin
+	var n := [0, 0]
+	var used := []
+	for o: int in others:
+		if o == s: continue
+		n[roster[o].team] += 1
+		used.append(roster[o].wear)
+	if room.mode != Modes.SQUAD:
+		q.team = 0 if n[0] <= n[1] else 1
+		return
+	q.team = Fighter.team_of(q.skin)
+	if n[q.team] >= SIDE:
+		q.team = 1 - q.team
+		q.wear = Fighter.unused(q.team, used)[0]
 
 func _on_gone(peer: int) -> void:
 	if not host:
@@ -200,26 +274,17 @@ func _on_gone(peer: int) -> void:
 			roster.erase(seat)
 			_share()
 
-func _small_team() -> int:
-	var n := [0, 0]
-	for q in roster.values():
-		n[q.team] += 1
-	return 0 if n[0] <= n[1] else 1
-
 func _test_peer() -> ENetMultiplayerPeer:
 	var p := ENetMultiplayerPeer.new()
 	p.peer_connected.connect(func(id: int) -> void: p.get_peer(id).set_timeout(0, 90000, 90000))
 	return p
 
 func can_start() -> bool:
-	return host and (roster.size() > 1 or room.sides == COOP)
+	return host and (roster.size() > 1 or room.sides == COOP or room.mode == Modes.SQUAD)
 
 func start() -> void:
 	if can_start():
-		var seats: Array = roster.keys()
-		seats.sort()
-		for i in seats.size():
-			roster[seats[i]].team = i % 2
+		_line_up()
 		_share()
 		_start.rpc(room)
 		_start(room)

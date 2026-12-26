@@ -8,17 +8,20 @@ signal fired(w: Dictionary)
 signal switched(i: int)
 signal reloading(t: float)
 signal item_event(kind: String, phase: String)
+signal caught(victim: Actor)  # my paralyze grenade got somebody
 
 const GRAV := 21.0
 const L_WORLD := 1
 const L_ACTOR := 2
 const L_HIT := 4
-const MAX_ITEMS := {medkit = 2, barrier = 3, grenade = 3}
-const START_ITEMS := {medkit = 1, barrier = 2, grenade = 2}
+const MAX_ITEMS := {medkit = 2, barrier = 3, grenade = 2, stun = 1}
+const START_ITEMS := {medkit = 1, barrier = 2, grenade = 1, stun = 0}
 const USE_TIME := {medkit = 2.2}
-const RUN := 6.3              # running speed; every weapon changes it a little
-const WALK := 2.9             # silent walking
-const NOISY := 3.2            # faster than this, people hear your boots
+const RUN := 5.7              # running speed; every weapon changes it a little
+const WALK := 2.8             # silent walking
+const NOISY := 3.1            # faster than this, people hear your boots
+const STUN := 6.0             # a paralyze grenade holds you this long
+const STUN_SAFE := 5.0        # and afterwards nobody can do it again for a moment
 const STEP := 0.55            # low things are stepped onto, not walked around
 const EQUIP := 0.36
 
@@ -73,6 +76,13 @@ var slide_t := 0.0
 var slide_cd := 0.0
 var slide_f := 0.0            # 0 upright, 1 fully down in a slide
 var want_slide := false
+var stun_t := 0.0             # paralyzed: no moving, no shooting, only looking
+var stun_safe := 0.0
+var tag_t := 0.0              # just hit: slower for a moment
+var _air_t := 0.0             # since the feet left the ground
+var _jump_t := 0.0            # a jump that was asked for a moment too early
+var _land_t := 0.0            # the knees still give after a landing
+var _hopped := false
 var optics := {}              # weapon -> chosen sight
 var recoil_debt := 0.0
 var dmg_mult := 1.0
@@ -80,7 +90,8 @@ var last_shot := -99.0
 var last_noise := -99.0       # when somebody could last hear the boots
 var heavy := false            # the last blade attack was the slow one
 var step_acc := 0.0
-var stats := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0}
+var stats := {shots = 0, hits = 0, heads = 0, dmg = 0.0, kills = 0, deaths = 0}
+var _through: Array[RID] = []        # my own body and those of my friends: my shots go through them
 var _shape: CapsuleShape3D
 var _col: CollisionShape3D
 var _hit_head: Area3D
@@ -105,6 +116,7 @@ func _ready() -> void:
 	_hit_head = _hitbox(_head_shape, true)
 	_body_shape = CapsuleShape3D.new()
 	_hit_body = _hitbox(_body_shape, false)
+	_through = [get_rid(), _hit_head.get_rid(), _hit_body.get_rid()]
 	resize(size, big_head)
 	reset_round()
 
@@ -120,6 +132,12 @@ func _hitbox(sh: Shape3D, head: bool) -> Area3D:
 	a.add_child(cs)
 	add_child(a)
 	return a
+
+## Friends never block each other, neither the way nor the line of fire.
+func befriend(o: Actor) -> void:
+	add_collision_exception_with(o)
+	for id: RID in [o._hit_head.get_rid(), o._hit_body.get_rid()]:
+		if id not in _through: _through.append(id)
 
 ## Giant, tiny and big-headed fighters: colliders and hitboxes follow the model.
 func resize(k: float, head := 1.0) -> void:
@@ -161,6 +179,11 @@ func reset_round() -> void:
 	slide_t = 0.0
 	slide_f = 0.0
 	want_slide = false
+	stun_t = 0.0
+	stun_safe = 0.0
+	tag_t = 0.0
+	_jump_t = 0.0
+	_land_t = 0.0
 	_step_t = 0.0
 	last_noise = -99.0
 	last_shot = -99.0
@@ -229,6 +252,22 @@ func muzzle() -> Vector3:
 func busy() -> bool:
 	return use_t > 0.0
 
+## Cannot move or use anything: waiting for the start, or paralyzed.
+func stuck() -> bool:
+	return frozen or stun_t > 0.0
+
+## Electricity runs through this fighter. Only their own computer decides that.
+func paralyze(t := STUN) -> void:
+	if dead or frozen or remote or stun_t > 0.0 or stun_safe > 0.0:
+		return
+	cancel_use()
+	pause_reload()
+	stop_dance()
+	ads = false
+	slide_t = 0.0
+	stun_t = t
+	Sfx.play_at("zap", eye(), 0.0, 1.2)
+
 func on_ground() -> bool:
 	return net_floor if remote else is_on_floor()
 
@@ -270,6 +309,10 @@ func _physics_process(delta: float) -> void:
 		return
 	fire_cd = maxf(0.0, fire_cd - delta)
 	equip_t = maxf(0.0, equip_t - delta)
+	stun_safe = maxf(0.0, stun_safe - delta)
+	if stun_t > 0.0:
+		stun_t = maxf(0.0, stun_t - delta)
+		if stun_t <= 0.0: stun_safe = STUN_SAFE
 	bloom = maxf(0.0, bloom - delta * 3.2)
 	if recoil_debt > 0.0:
 		var r := minf(recoil_debt, delta * (recoil_debt * 7.0 + 0.02))
@@ -289,7 +332,7 @@ func _physics_process(delta: float) -> void:
 			a.mag += n
 			if not inf_ammo and not weapon().has("endless"):
 				a.res -= n
-	elif equip_t <= 0.0 and not dead and not frozen and use_t <= 0.0 and dancing < 0 and weapon().kind != "melee":
+	elif equip_t <= 0.0 and not dead and not stuck() and use_t <= 0.0 and dancing < 0 and weapon().kind != "melee":
 		var a: Dictionary = ammo[cur]
 		# an interrupted reload goes on where it stopped; an empty magazine is changed by itself
 		if a.rel > 0.0 or a.mag <= 0 and a.res > 0 and Time.get_ticks_msec() / 1000.0 - last_shot > 0.2:
@@ -306,34 +349,50 @@ func _physics_process(delta: float) -> void:
 	if not dead:
 		_move(delta)
 
+## The body has weight: it takes a moment to get going, to turn around and to stop, it slows down uphill,
+## after a landing and when it is hit, and in the air it mostly keeps the way it was going.
 func _move(delta: float) -> void:
 	_step_t = maxf(0.0, _step_t - delta)
+	_land_t = maxf(0.0, _land_t - delta)
+	tag_t = maxf(0.0, tag_t - delta)
+	_jump_t = 0.13 if want_jump else maxf(0.0, _jump_t - delta)
+	want_jump = false
 	var on := is_on_floor() or _step_t > 0.0
-	if on and not _was_floor and _fall_v < -5.0:
-		Sfx.play_at("land", global_position, -4.0)
-		last_noise = Time.get_ticks_msec() / 1000.0
-		landed(-_fall_v)
+	if on and not _was_floor:
+		if _fall_v < -5.0:
+			Sfx.play_at("land", global_position, -4.0)
+			last_noise = Time.get_ticks_msec() / 1000.0
+			landed(-_fall_v)
+		if _hopped or _fall_v < -5.0:
+			_land_t = clampf(-_fall_v * 0.035, 0.12, 0.5)
+		_hopped = false
+	_air_t = 0.0 if on else _air_t + delta
 	_was_floor = on
 	_fall_v = velocity.y
-	var dir := Vector3.ZERO if frozen else wish.limit_length(1.0)
-	var fwd := dir.dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD)
+	var dir := Vector3.ZERO if stuck() else wish.limit_length(1.0)
+	var fwd := dir.normalized().dot(Basis(Vector3.UP, yaw) * Vector3.FORWARD)
 	var top: float = RUN * weapon().move * speed_k
-	var spd := top * (0.86 if fwd < -0.3 else 1.0)
+	var spd := top * (lerpf(0.94, 1.0, fwd) if fwd > 0.0 else lerpf(0.94, 0.8, -fwd))
 	if want_walk:
 		spd = WALK * minf(1.0, speed_k)
 	if ads:
 		spd *= 0.6
 	if busy():
 		spd *= 0.6
+	if tag_t > 0.0:
+		spd *= 0.78
+	spd *= 1.0 - _land_t * 0.9
+	var hill := get_floor_normal() if is_on_floor() else Vector3.UP
+	spd *= 1.0 + clampf(Vector3(hill.x, 0, hill.z).dot(dir), -0.6, 0.25) * 0.5
 	slide_t = maxf(0.0, slide_t - delta)
 	slide_cd = maxf(0.0, slide_cd - delta)
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	# Slide: crouch while sprinting, or the slide key while moving at all
-	if on and not frozen and slide_cd <= 0.0 and crouch_f < 0.3 and (want_slide and flat.length() > 2.5 or want_crouch and fwd > 0.3 and flat.length() > top * 0.86):
+	if on and not stuck() and slide_cd <= 0.0 and crouch_f < 0.3 and (want_slide and flat.length() > 2.5 or want_crouch and fwd > 0.3 and flat.length() > top * 0.86):
 		flat = _start_slide(flat, dir)
 	want_slide = false
-	if want_crouch and not frozen:
-		spd = minf(spd, 2.7 * speed_k)
+	if want_crouch and not stuck():
+		spd = minf(spd, 2.6 * speed_k)
 	slide_f = move_toward(slide_f, 1.0 if slide_t > 0.12 else 0.0, delta * 6.0)
 	crouch_f = move_toward(crouch_f, 1.0 if want_crouch or slide_t > 0.0 else (0.0 if _can_stand() else crouch_f), delta * 6.5)
 	_shape.height = lerpf(1.8, 1.25, crouch_f) * size
@@ -341,28 +400,34 @@ func _move(delta: float) -> void:
 	_place_hitboxes()
 	if slide_t > 0.0:
 		if on:
-			flat = flat.move_toward(dir * 2.0, delta * 9.5)
+			flat = flat.move_toward(dir * 2.0, delta * 9.5) + Vector3(hill.x, 0, hill.z) * GRAV * 0.6 * delta
 			if Engine.get_physics_frames() % 5 == 0:
 				Fx.burst("dust", global_position + Vector3.UP * 0.08, -flat.normalized() if flat.length() > 0.5 else Vector3.UP)
 	elif on:
-		flat = flat.move_toward(dir * spd, delta * (62.0 if dir != Vector3.ZERO else 48.0))
+		var rate := lerpf(54.0, 30.0, clampf(flat.length() / maxf(spd, 0.1), 0.0, 1.0))
+		if dir == Vector3.ZERO: rate = 34.0
+		elif flat.dot(dir) < 0.0: rate = 40.0
+		flat = flat.move_toward(dir * spd, delta * rate)
 	else:
-		flat = flat.move_toward(dir * spd, delta * 15.0)
+		flat = flat.move_toward(dir * spd, delta * (14.0 if dir != Vector3.ZERO else 2.5))
 	velocity.x = flat.x
 	velocity.z = flat.z
-	if on:
-		if want_jump and not frozen and (crouch_f < 0.6 or slide_t > 0.0):
-			slide_t = 0.0           # jumping out of a slide keeps the speed
-			velocity.y = maxf(7.3 * jump_k, _climb())
-			_was_floor = false
-	else:
-		velocity.y -= GRAV * grav_k * delta
+	# a jump also counts just before landing and just after running off an edge
+	var hop := _jump_t > 0.0 and not stuck() and (crouch_f < 0.6 or slide_t > 0.0) and (on and _land_t < 0.06 or not on and _air_t < 0.1 and not _hopped)
+	if hop:
+		slide_t = 0.0           # jumping out of a slide keeps the speed
+		_step_t = 0.0
+		velocity.y = maxf(7.3 * jump_k, _climb())
+		_jump_t = 0.0
+		_hopped = true
+		_was_floor = false
+	elif not on:
+		velocity.y -= GRAV * grav_k * (1.1 if velocity.y < 0.0 else 1.0) * delta
 	if on and velocity.y <= 0.0 and dir != Vector3.ZERO:
 		_step_up(flat)
 	if _step_t > 0.0 and velocity.y < 0.0:
 		velocity.y = 0.0
-	floor_snap_length = 0.0 if _step_t > 0.0 else 0.35
-	want_jump = false
+	floor_snap_length = 0.0 if _step_t > 0.0 or hop else 0.35
 	move_and_slide()
 	if slide_t > 0.0:
 		last_noise = Time.get_ticks_msec() / 1000.0
@@ -414,7 +479,7 @@ func _start_slide(flat: Vector3, dir: Vector3) -> Vector3:
 	cancel_use()
 	Sfx.play_at("slide%d" % (randi() % 2), global_position, -9.0 if is_player else -5.0)
 	var to := dir if dir.length() > 0.2 else flat
-	return to.normalized() * clampf(flat.length() + 4.2, 9.0, 11.8) * minf(speed_k, 1.2)
+	return to.normalized() * clampf(flat.length() + 3.8, 8.2, 10.6) * minf(speed_k, 1.2)
 
 func landed(_v: float) -> void:
 	pass
@@ -429,7 +494,7 @@ func _can_stand() -> bool:
 
 ## Another weapon. While one is already on its way up (mouse wheel), the movement just finishes with the new one.
 func select(i: int) -> void:
-	if i == cur or dead or i < 0 or i >= Weapons.LIST.size() or not can_use(i):
+	if i == cur or dead or stun_t > 0.0 or i < 0 or i >= Weapons.LIST.size() or not can_use(i):
 		return
 	cancel_use()
 	stop_dance()
@@ -452,7 +517,7 @@ func pause_reload() -> void:
 func start_reload() -> void:
 	var a: Dictionary = ammo[cur]
 	var w := weapon()
-	if dead or frozen or reload_t > 0.0 or busy() or w.kind == "melee" or a.mag >= w.mag or a.res <= 0:
+	if dead or stuck() or reload_t > 0.0 or busy() or w.kind == "melee" or a.mag >= w.mag or a.res <= 0:
 		a.rel = 0.0
 		return
 	reload_t = a.rel if a.rel > 0.0 else float(w.reload)
@@ -476,7 +541,7 @@ func spread_deg() -> float:
 ## `strong`: the slow, deadly attack of a blade.
 func try_fire(edge: bool, strong := false) -> bool:
 	var w := weapon()
-	if dead or frozen or fire_cd > 0.0 or equip_t > 0.0 or reload_t > 0.0 or (not w.auto and not edge):
+	if dead or stuck() or fire_cd > 0.0 or equip_t > 0.0 or reload_t > 0.0 or (not w.auto and not edge):
 		return false
 	if busy():
 		cancel_use()
@@ -518,6 +583,11 @@ func try_fire(edge: bool, strong := false) -> bool:
 			var rr := sqrt(randf()) * sp
 			var d := (b * Vector3(cos(th) * tan(rr), sin(th) * tan(rr), -1.0)).normalized()
 			var h := ray(from, from + d * 160.0)
+			if is_player and w.pel == 1 and not (h and h.collider.has_meta("actor")):
+				var near := bend(from, d)
+				if near != Vector3.ZERO:
+					d = near
+					h = ray(from, from + d * 160.0)
 			var end: Vector3 = h.position if h else from + d * 120.0
 			ends.append(end)
 			if p % 3 == 0:
@@ -576,6 +646,10 @@ func try_fire(edge: bool, strong := false) -> bool:
 		fire_cd = 0.3
 	return true
 
+## Slight aim assist, only for people: see Player.bend.
+func bend(_from: Vector3, _d: Vector3) -> Vector3:
+	return Vector3.ZERO
+
 func _slash(w: Dictionary, strong: bool) -> void:
 	var hand := cur
 	await get_tree().create_timer(w.hwait if strong else w.wait, false).timeout
@@ -604,7 +678,7 @@ func _slash(w: Dictionary, strong: bool) -> void:
 		Fx.impact(h.position, h.normal, false)
 
 func ray(a: Vector3, b: Vector3, mask := L_WORLD | L_HIT) -> Dictionary:
-	var q := PhysicsRayQueryParameters3D.create(a, b, mask, [get_rid(), _hit_head.get_rid(), _hit_body.get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(a, b, mask, _through)
 	q.collide_with_areas = mask & L_HIT != 0
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
@@ -614,7 +688,10 @@ func _land(v: Actor, amount: float, head: bool, pos: Vector3) -> void:
 	var on_shield := v.shield > 0.0
 	var real := minf(amount * dmg_mult, v.hp + v.shield)
 	Fx.burst("blue" if on_shield else "spark", pos, (eye() - pos).normalized())
-	v.take(amount * dmg_mult, self, weapon().name, head, eye())
+	# a bullet pushes: a rifle a little, a shotgun up close a lot
+	var way := pos - eye()
+	way.y *= 0.3
+	v.take(amount * dmg_mult, self, weapon().name, head, eye(), way.normalized() * clampf(real * 0.018, 0.15, 2.4))
 	if v != self:
 		stats.dmg += real
 		if head:
@@ -642,6 +719,7 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3, p
 		if broke:
 			Fx.burst("blue", global_position + Vector3.UP)
 	hp -= amount
+	tag_t = 0.32
 	stop_dance()
 	hurt.emit(amount, src, broke)
 	if hp <= 0.0:
@@ -658,7 +736,7 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3, p
 # --- items -----------------------------------------------------------------
 
 func use(kind: String) -> void:
-	if dead or frozen or busy() or items.get(kind, 0) <= 0:
+	if dead or stuck() or busy() or items.get(kind, 0) <= 0:
 		return
 	if kind == "medkit" and hp >= max_hp:
 		return
@@ -683,7 +761,7 @@ func _finish_use() -> void:
 	use_kind = ""
 
 func place_barrier() -> bool:
-	if dead or frozen or items.barrier <= 0:
+	if dead or stuck() or items.barrier <= 0:
 		return false
 	var f := Basis(Vector3.UP, yaw) * Vector3.FORWARD
 	var p := global_position + f * 1.5
@@ -700,23 +778,24 @@ func place_barrier() -> bool:
 	item_event.emit("barrier", "done")
 	return true
 
-func throw_grenade(vel := Vector3.ZERO) -> bool:
-	if dead or frozen or items.grenade <= 0 or busy():
+func throw_grenade(vel := Vector3.ZERO, kind := "grenade") -> bool:
+	if dead or stuck() or items[kind] <= 0 or busy():
 		return false
-	items.grenade -= 1
+	items[kind] -= 1
 	Sfx.play_at("pin", eye(), -4.0)
 	var d := aim()
 	if vel == Vector3.ZERO:
 		vel = d * 17.0 + Vector3.UP * 3.0 + velocity * 0.4
 	var g := Grenade.new()
 	g.thrower = self
+	g.kind = kind
 	Fx.root.add_child(g)
 	g.global_position = eye() + d * 0.45
 	g.reset_physics_interpolation()
 	g.linear_velocity = vel
 	g.angular_velocity = Vector3(randf_range(-9, 9), 4, randf_range(-9, 9))
-	_tell("nade", [aid, g.global_position, vel])
-	item_event.emit("grenade", "done")
+	_tell("nade", [aid, g.global_position, vel, kind == "stun"])
+	item_event.emit(kind, "done")
 	return true
 
 ## Would picking this up do anything?

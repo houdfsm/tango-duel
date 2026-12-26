@@ -88,6 +88,7 @@ static func skin(path: String, rough := 1.0, tint := Color.WHITE) -> Material:
 		m.albedo_color = tint
 		if ResourceLoader.exists(path + "_orm.jpg"):
 			m.orm_texture = load(path + "_orm.jpg")
+			m.metallic = 1.0
 			m.normal_enabled = true
 			m.normal_texture = load(path + "_n.jpg")
 			m.ao_light_affect = 0.4

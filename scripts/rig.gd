@@ -69,6 +69,17 @@ func reach(limb: String, to: Vector3, pole: Vector3, twist := 0.0) -> void:
 	face(c.a, Basis(u, n, u.cross(n)) * (c.fa as Basis))
 	face(c.b, Basis(l, twist) * Basis(l, n, l.cross(n)) * (c.fb as Basis))
 
+## Lifts a shoulder and brings it forward (radians), seen by somebody who looks along `g`.
+func shrug(d: String, g: Basis, up: float, ahead: float) -> void:
+	var b := bone(d + " Clavicle")
+	var s := 1.0 if d == "R" else -1.0
+	face(b, g * Basis(Vector3.UP, ahead * s) * Basis(Vector3.BACK, up * s) * g.inverse() * sk.get_bone_global_pose(b).basis.orthonormalized())
+
+## How much of the arm is missing for the wrist to get to `to` and keep the elbow bent.
+func short(d: String, to: Vector3, bent := 0.9) -> float:
+	var c: Dictionary = _limb["arm" + d]
+	return maxf(0.0, sk.get_bone_global_pose(c.a).origin.distance_to(to) - (c.l1 + c.l2) * bent)
+
 ## Arm and hand together. `f` is where the knuckles point, `t` is the thumb side, `at` the middle of the palm.
 func grab(d: String, at: Vector3, f: Vector3, t: Vector3, pole: Vector3, thick := 0.03, back := 0.078) -> void:
 	f = f.normalized()

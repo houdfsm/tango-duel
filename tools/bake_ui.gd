@@ -1,16 +1,24 @@
 extends Node
-## Draws the weapon pictures and the five mini maps into assets/ui. Run it again after changing a map or a weapon:
-## godot --path . res://tools/bake_ui.tscn -- --nosave
+## Draws the pictures of weapons and fighters and the five mini maps into assets/ui. Run it again after changing one of them:
+## godot --path . res://tools/bake_ui.tscn -- --nosave   (--only=NAME for a single picture, --guns to leave out the maps, --faces for the fighters alone)
 const N := 576                # pixels across a map
 const S := 2                  # samples per pixel in each direction
 
 func _ready() -> void:
+	for e: Array in Fighter.MOGGERS + Fighter.BRAINROT:
+		await _portrait("skin_" + e[0], e[0], Vector2i(300, 340))
+		await _portrait("face_" + e[0], e[0], Vector2i(96, 96))
+	if Game.args.has("faces"):
+		print("BAKED")
+		Game.quit()
+		return
 	for i in Weapons.LIST.size():
 		await _pic(Weapons.LIST[i].id, Weapons.build(i).node, Vector2i(384, 160), Vector3(1, 0, 0))
 	await _pic("gear_plate", Weapons.gear("gear_plate"), Vector2i(128, 128), Vector3(-0.35, 0.12, 1.0), true)
 	await _pic("gear_medkit", Weapons.gear("gear_medkit"), Vector2i(128, 128), Vector3(-0.35, 0.25, 1.0), true)
 	await _pic("gear_wall", Weapons.gear("gear_wall"), Vector2i(128, 128), Vector3(0.45, 0.25, 1.0), true)
 	await _pic("gear_frag", Weapons.gear("frag_body"), Vector2i(128, 128), Vector3(1.0, 0.1, 0.35), true)
+	await _pic("gear_stun", Weapons.gear("gear_stun"), Vector2i(128, 128), Vector3(1.0, 0.1, 0.7), true)
 	if not Game.args.has("guns"):
 		for i in Arena.MAPS.size():
 			await _map(i)
@@ -19,6 +27,7 @@ func _ready() -> void:
 
 ## `from`: the side the camera stands on. `icon`: bright and almost without colour, to read well on the screen.
 func _pic(name: String, g: Node3D, size: Vector2i, from: Vector3, icon := false) -> void:
+	if Game.args.has("only") and name != Game.args.only: return
 	var v := SubViewport.new()
 	v.size = size * 2
 	v.own_world_3d = true
@@ -58,6 +67,52 @@ func _pic(name: String, g: Node3D, size: Vector2i, from: Vector3, icon := false)
 				var q := im.get_pixel(x, y)
 				var l := clampf(0.30 + pow(q.get_luminance(), 0.62) * 1.05, 0.0, 1.0)
 				im.set_pixel(x, y, Color(l, l, l, q.a))
+	im.save_png("res://assets/ui/%s.png" % name)
+	v.queue_free()
+
+## How wide the face picture is (metres) and how far its middle is above the head bone, for heads that are not human.
+const HEADS := {triplet = [0.62, 0.1], cappuccina = [0.5, 0.05], tralalero = [0.66, 0.02], chimpanzini = [0.52, 0.03]}
+
+## A fighter from the chest up with a rifle in hand, or only the face.
+func _portrait(name: String, id: String, size: Vector2i) -> void:
+	if Game.args.has("only") and name != Game.args.only: return
+	var v := SubViewport.new()
+	v.size = size * 2
+	v.own_world_3d = true
+	v.transparent_bg = true
+	v.msaa_3d = Viewport.MSAA_8X
+	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(v)
+	Armory.stage(v)
+	for l in v.find_children("*", "DirectionalLight3D", true, false):
+		l.basis = Basis(Vector3.UP, PI) * l.basis
+		l.light_energy *= 0.6
+	var a := Actor.new()
+	v.add_child(a)
+	a.set_physics_process(false)
+	var f := Fighter.new(a, id)
+	v.add_child(f)
+	f.hold(Weapons.index_of("m4a1"))
+	a.cur = Weapons.index_of("m4a1")
+	var c := Camera3D.new()
+	c.fov = 14.0
+	v.add_child(c)
+	c.make_current()
+	for k in 40: await get_tree().process_frame
+	var h: Array = HEADS.get(id, [0.4, 0.02])
+	var face := name.begins_with("face")
+	var at := Vector3(0, a.global_position.y + f.head_off.y + float(h[1]), 0) if face else Vector3(0.02, 1.36, 0)
+	var tall: float = h[0] if face else 1.06
+	c.position = at + Vector3(-0.42, 0.06, -1.0).normalized() * tall * 0.5 / tan(deg_to_rad(c.fov * 0.5))
+	c.look_at(at)
+	var im: Image
+	for k in 40:        # the graphics card may still be busy preparing the skin: wait until there is somebody to see
+		await get_tree().create_timer(0.15).timeout
+		await RenderingServer.frame_post_draw
+		im = v.get_texture().get_image()
+		im.convert(Image.FORMAT_RGBA8)
+		if im.get_used_rect().get_area() > size.x * size.y: break
+	im.resize(size.x, size.y, Image.INTERPOLATE_LANCZOS)
 	im.save_png("res://assets/ui/%s.png" % name)
 	v.queue_free()
 

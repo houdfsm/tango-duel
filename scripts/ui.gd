@@ -82,6 +82,18 @@ static func choice(names: Array, cur: int, cb: Callable) -> HBoxContainer:
 	paint.call(cur)
 	return h
 
+## The same, with a picture of every crosshair on its button.
+static func crosshairs() -> HBoxContainer:
+	var h := choice(["", "", ""], clampi(Game.cfg.cross, 0, 2), func(i: int) -> void: Game.set_opt("cross", i))
+	for i in h.get_child_count():
+		var b: Button = h.get_child(i)
+		b.custom_minimum_size.y = 40
+		b.tooltip_text = Hud.CROSSHAIRS[i].capitalize()
+		b.draw.connect(func() -> void:
+			b.draw_rect(Rect2(b.size * 0.5 - Vector2(19, 15), Vector2(38, 30)), Color(0.2, 0.2, 0.19, 1.0))
+			Hud.crosshair(b, b.size * 0.5, i))
+	return h
+
 static func settings(on_close: Callable) -> Control:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -118,12 +130,13 @@ static func settings(on_close: Callable) -> Control:
 		qd.text = Game.QUALITY_DESC[i + 1]))
 	sides[0].add_child(qd)
 	row.call("Aiming / scope", choice(["Click once", "Hold"], 0 if Game.cfg.aim_toggle else 1, func(i: int) -> void: Game.set_opt("aim_toggle", i == 0)))
-	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Automatic updates", "update"], ["Invert looking up and down", "invert"], ["Controller vibration", "vibrate"]]:
+	for t: Array in [["Slight aim assist", "assist"], ["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Automatic updates", "update"], ["Invert looking up and down", "invert"], ["Controller vibration", "vibrate"]]:
 		var c := CheckButton.new()
 		c.button_pressed = Game.cfg[t[1]]
 		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))
 		row.call(t[0], c)
 	at[0] = 1
+	row.call("Crosshair", crosshairs())
 	for t: Array in [["Brightness", "bright", 0.6, 1.6, 0.02], ["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Controller sensitivity", "pad_sens", 0.2, 3.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
 		var h := HBoxContainer.new()
 		var s := HSlider.new()

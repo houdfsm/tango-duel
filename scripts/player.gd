@@ -9,7 +9,7 @@ var wpn := {}
 var _view_cache := {}
 var arms: Node3D
 var arm_rig: Rig
-var look := "swat"
+var look := "swat"          # the skin you wear
 var _med: Node3D
 var _shell: Node3D
 var _fill: OmniLight3D
@@ -41,6 +41,11 @@ var _look_i := 0
 var _dead_t := 0.0
 var mates: Array[Actor] = []  # other people in an online game
 var watching: Actor           # who the camera follows while you are out
+var stick := 0.0              # aim assist: 1 = the crosshair is on somebody
+var _near: Actor              # who that is, and where they were a moment ago
+var _near_at := Vector2.ZERO
+var _wall_to := 0.0
+var _wall := 0.0              # the weapon is pulled back because something is right in front of you
 var _watch_yaw := 0.0
 var _speed := 0.0
 
@@ -88,7 +93,7 @@ func _ready() -> void:
 	fired.connect(_on_fired)
 	switched.connect(func(i: int) -> void: _show(i))
 	item_event.connect(func(k: String, p: String) -> void:
-		if k == "grenade" and p == "done" or k == "barrier" and p == "done":
+		if p == "done" and k in ["grenade", "stun", "barrier"]:
 			_throw = 1.0)
 	hurt.connect(func(a: float, _s: Vector3, _b: bool) -> void:
 		Fx.cam_shake = maxf(Fx.cam_shake, 0.25)
@@ -198,14 +203,67 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not control or dead or shopping:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_turn(e.relative * 0.0022 * Game.cfg.sens * (cam.fov / Game.vfov()))
+		_turn(e.relative * 0.0022 * Game.cfg.sens * (cam.fov / Game.vfov()) * lerpf(1.0, 0.72, stick))
 		_sway = (_sway + Vector2(e.relative.x, e.relative.y) * 0.00022).limit_length(0.05)
 	elif e.is_action_pressed("prev"):
 		_cycle(-1)
 	elif e.is_action_pressed("next"):
 		_cycle(1)
 
-## Turns the view by exactly this much. Nothing else ever moves your aim towards anybody.
+## A slight aim assist, the same for everybody and only over somebody you can really see: your view turns a
+## little slower there, and a controller follows them a third of the way. Finding them, leading and pulling the
+## trigger is still up to you.
+func _assist(delta: float) -> void:
+	var best := 0.0
+	var who: Actor = null
+	if Game.cfg.assist and control and not dead and not shopping and dancing < 0 and weapon().kind != "melee":
+		var from := eye()
+		var d := aim()
+		for f: Actor in foes:
+			if f.dead or not in_sight.get(f, false):
+				continue
+			var q := body_point(f, from, d)
+			var far := from.distance_to(q)
+			if far > 45.0 or far < 1.0:
+				continue
+			var off := rad_to_deg(d.angle_to(q - from) - atan(0.3 * f.size / far))
+			var k := 1.0 - smoothstep(0.3, 2.2, off * Game.vfov() / cam.fov)
+			if k > best:
+				best = k
+				who = f
+	stick = move_toward(stick, best, delta * 9.0)
+	if who:
+		var v := who.get_global_transform_interpolated().origin + Vector3.UP * who.size - (get_global_transform_interpolated().origin + Vector3.UP * eye_h())
+		var now := Vector2(atan2(-v.x, -v.z), atan2(v.y, Vector2(v.x, v.z).length()))
+		if who == _near and Game.pad and (wish.length() > 0.1 or Input.get_vector("look_left", "look_right", "look_up", "look_down", 0.12) != Vector2.ZERO):
+			yaw = wrapf(yaw + clampf(angle_difference(_near_at.x, now.x) * 0.35 * best, -0.02, 0.02), -PI, PI)
+			pitch = clampf(pitch + clampf((now.y - _near_at.y) * 0.35 * best, -0.02, 0.02), -1.5, 1.5)
+		_near_at = now
+	_near = who
+
+## The part of somebody's body that is closest to a line of sight. Never the head: that one you have to hit yourself.
+static func body_point(f: Actor, from: Vector3, d: Vector3) -> Vector3:
+	var low := f.global_position + Vector3.UP * 0.3 * f.size
+	var top := f.global_position + Vector3.UP * lerpf(1.35, 0.95, f.crouch_f) * f.size
+	return Geometry3D.get_closest_points_between_segments(from, from + d * 160.0, low, top)[1]
+
+## The other half of the assist: a bullet that would fly past somebody by a hand's breadth still hits the body.
+func bend(from: Vector3, d: Vector3) -> Vector3:
+	var best := Vector3.ZERO
+	var least := 1e9
+	if Game.cfg.assist and control:
+		for f: Actor in foes:
+			if f.dead:
+				continue
+			var q := body_point(f, from, d)
+			var far := from.distance_to(q)
+			var miss := (q - from).cross(d).length() - 0.29 * f.size
+			if far > 1.0 and far < 60.0 and miss < minf(0.26, 0.07 + far * 0.004) and miss < least and not ray(from, q, L_WORLD):
+				least = miss
+				best = (q - from).normalized()
+	return best
+
+## Turns the view by exactly this much.
 func _turn(by: Vector2) -> void:
 	if dancing >= 0:
 		orbit = Vector2(orbit.x - by.x, clampf(orbit.y - by.y, -1.0, 0.35))
@@ -218,7 +276,7 @@ func _pad_look(delta: float) -> void:
 	var st := Input.get_vector("look_left", "look_right", "look_up", "look_down", 0.12)
 	if st == Vector2.ZERO or not control or dead or shopping or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
-	_turn(st * st.length() * Vector2(4.2, 2.8) * float(Game.cfg.pad_sens) * (cam.fov / Game.vfov()) * delta)
+	_turn(st * st.length() * Vector2(4.2, 2.8) * float(Game.cfg.pad_sens) * (cam.fov / Game.vfov()) * delta * lerpf(1.0, 0.55, stick))
 	_sway = (_sway + st * 0.003).limit_length(0.05)
 
 func _cycle(d: int) -> void:
@@ -254,7 +312,7 @@ func _physics_process(delta: float) -> void:
 		want_jump = Input.is_action_pressed("jump") or Input.is_action_just_pressed("jump")
 		if Input.is_action_just_pressed("ads"): _aiming = not _aiming
 		if not Game.cfg.aim_toggle or weapon().kind == "melee": _aiming = Input.is_action_pressed("ads")
-		ads = _aiming and reload_t <= 0.0 and equip_t <= 0.0 and not busy() and weapon().kind != "melee" and not frozen
+		ads = _aiming and reload_t <= 0.0 and equip_t <= 0.0 and not busy() and weapon().kind != "melee" and not stuck()
 		if dancing >= 0 and (v != Vector2.ZERO or want_jump or ads):
 			stop_dance()
 		if weapon().kind == "melee" and Input.is_action_pressed("ads"):
@@ -267,6 +325,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("medkit"): use("medkit")
 		if Input.is_action_just_pressed("barrier"): place_barrier()
 		if Input.is_action_just_pressed("grenade"): throw_grenade()
+		if Input.is_action_just_pressed("stun"): throw_grenade(Vector3.ZERO, "stun")
 		if Input.is_action_just_pressed("last"): select(prev)
 		for i in 10:
 			if Input.is_action_just_pressed("w%d" % (i + 1)):
@@ -277,6 +336,7 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
+	_assist(delta)
 	_pad_look(delta)
 	var o := get_global_transform_interpolated().origin
 	if dead or dancing >= 0:
@@ -300,6 +360,10 @@ func _process(delta: float) -> void:
 						if not f.dead and (watching == null or f.team == team and watching.team != team):
 							watching = f
 							_watch_yaw = f.yaw
+				if watching and watching.team == team and not shopping and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("fire"):
+					var l := mates.filter(func(f: Actor) -> bool: return not f.dead and f.team == team)
+					watching = l[(l.find(watching) + 1) % l.size()]
+					_watch_yaw = watching.yaw
 				if watching:
 					_watch_yaw = lerp_angle(_watch_yaw, watching.yaw, minf(1.0, delta * 4.0))
 					look = watching.get_global_transform_interpolated().origin + Vector3.UP * 1.45 * watching.size
@@ -324,6 +388,7 @@ func _process(delta: float) -> void:
 	rig.global_position = o + Vector3.UP * (eye_h() - _dip - _lift + sin(_bob * 2.0) * 0.022 * amt)
 	var side := hv.dot(Basis(Vector3.UP, yaw) * Vector3.RIGHT)
 	_tilt = lerpf(_tilt, -side * 0.0022 + (0.085 if slide_t > 0.0 else 0.0), delta * 9.0)
+	if stun_t > 0.0: Fx.cam_shake = maxf(Fx.cam_shake, 0.16 + 0.1 * smoothstep(5.0, 6.0, stun_t))
 	var sh := Fx.cam_shake * Fx.cam_shake
 	var t := Time.get_ticks_msec() * 0.001
 	rig.basis = Basis.from_euler(Vector3(clampf(pitch + sin(t * 41.0) * sh * 0.05, -1.55, 1.55), yaw + sin(t * 37.0 + 2.0) * sh * 0.05, _tilt + sin(t * 33.0) * sh * 0.04))
@@ -337,6 +402,10 @@ func _process(delta: float) -> void:
 	var fv: float = Game.vfov() + clampf(_speed - 4.0, 0.0, 4.0) + slide_f * 9.0
 	var zoomed: float = rad_to_deg(2.0 * atan(tan(deg_to_rad(Game.vfov()) * 0.5) * zoom()))
 	cam.fov = lerpf(cam.fov, lerpf(fv, zoomed, (1.0 if scoped else af * 0.6) if full else af), minf(1.0, delta * 22.0))
+	if Engine.get_process_frames() % 3 == 0:
+		var h := ray(eye(), eye() + aim() * 0.95, L_WORLD)
+		_wall_to = clampf(1.0 - (eye().distance_to(h.position) - 0.3) / 0.6, 0.0, 1.0) if h and w.kind != "melee" else 0.0
+	_wall = lerpf(_wall, _wall_to, minf(1.0, delta * 12.0))
 	_view_model(delta, w, af, amt, t)
 
 ## Nobody holds a long rifle perfectly still. Hold the silent-walk key to stop breathing for a moment.
@@ -398,6 +467,11 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 		var r: Vector3 = (REST[w.id][1] as Vector3) * (1.0 - af)
 		p += bob + drift + hide + Vector3(_kick.x * 0.2, 0.0, _kick.z)
 		r += Vector3(_kick.y * (1.0 - af * 0.55) - _sway.y * 1.5 * still - up * 0.7, -_sway.x * 2.0 * still, -_sway.x * 1.4 * still + _kick.x)
+		p += Vector3(0.0, -0.03 * (1.0 - af), 0.16) * _wall
+		r += Vector3(0.42, 0.12, 0.0) * _wall * (1.0 - af)
+		if stun_t > 0.0:
+			p += Vector3(sin(t * 71.0), sin(t * 83.0 + 1.0), 0.0) * 0.0035
+			r += Vector3(-0.32 + sin(t * 63.0) * 0.012, 0.1, sin(t * 57.0) * 0.02) * smoothstep(0.0, 0.3, minf(stun_t, STUN - stun_t + 0.05))
 		if slide_f > 0.0:
 			r += Vector3(0.0, 0.0, -0.22) * slide_f * still
 			p += Vector3(-0.015, 0.02, 0.0) * slide_f * still

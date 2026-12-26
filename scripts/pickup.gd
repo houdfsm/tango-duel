@@ -1,6 +1,7 @@
 class_name Pickup extends Node3D
 
-const COLORS := {medkit = Color(1.0, 0.25, 0.25), health = Color(0.3, 1.0, 0.45), ammo = Color(1.0, 0.7, 0.2), barrier = Color(0.5, 0.45, 1.0), grenade = Color(0.7, 1.0, 0.25)}
+const COLORS := {medkit = Color(1.0, 0.25, 0.25), health = Color(0.3, 1.0, 0.45), ammo = Color(1.0, 0.7, 0.2), barrier = Color(0.5, 0.45, 1.0), grenade = Color(0.7, 1.0, 0.25), stun = Color(0.25, 0.8, 1.0)}
+const AGAIN := {grenade = 45.0, stun = 60.0}      # seconds until it is back; everything else takes 25
 var kind := "ammo"
 var ready_now := true
 var fighters: Array = []
@@ -41,6 +42,10 @@ func _ready() -> void:
 				b.scale = Vector3.ONE * 2.2
 				b.position.x = x
 				_vis.add_child(b)
+		"stun":
+			var b := Weapons.gear("gear_stun")
+			b.scale = Vector3.ONE * 2.4
+			_vis.add_child(b)
 	for g in _vis.find_children("*", "GeometryInstance3D", true, false):
 		g.visibility_range_end = 45.0
 
@@ -74,5 +79,5 @@ func _physics_process(delta: float) -> void:
 func gone() -> void:
 	ready_now = false
 	visible = false
-	_respawn = 25.0
+	_respawn = AGAIN.get(kind, 25.0)
 	Fx.burst("blue", global_position + Vector3.UP * 0.5)

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays through the special rules of each mode: godot --headless --path . -s tools/modes_test.gd
-## Faster in three copies at once: add -- --part=1, --part=2 (party, first half), --part=3 (party, second half)
+## Faster in four copies at once: add -- --speed=3 --part=1, --part=2 (party, first half), --part=3 (party, second half), --part=4 (4 vs 4)
 var fails := 0
 var shops := 0
 
@@ -32,7 +32,7 @@ func _shut_shops(m: Node) -> void:
 	while is_instance_valid(m) and not m.is_queued_for_deletion():
 		if m.shop:
 			shops += 1
-			m.shop.close()
+			m.shop._ready_b.pressed.emit()
 		await process_frame
 
 func end(m: Node) -> void:
@@ -44,11 +44,13 @@ func _init() -> void:
 	await process_frame
 	var game: Node = root.get_node("Game")
 	game.args["shot_none"] = "1"
+	Engine.physics_ticks_per_second = 60 * int(game.args.get("speed", "1"))      # quicker, but step by step the same
 	var keep: Dictionary = game.cfg.duplicate()
 	Engine.time_scale = 1.0
 	var part := int(game.args.get("part", "0"))
 	if part < 2: await _fights()
-	if part != 1: await _party(part)
+	if part not in [1, 4]: await _party(part)
+	if part in [0, 4]: await _four()
 	for k in keep: game.cfg[k] = keep[k]
 	game.save_cfg()
 	print("MODES TEST fails=", fails)
@@ -101,6 +103,76 @@ func _fights() -> void:
 	while not m.over: await physics_frame
 	ok("survival: ends when you fall", true)
 	await end(m)
+
+## 4 vs 4 with everybody's brain switched off: only the rules act.
+func _four() -> void:
+	var game: Node = root.get_node("Game")
+	var net: Node = root.get_node("Net")
+	var cast: Dictionary = load("res://scripts/fighter.gd").cast()
+	game.args["patience"] = "1"
+	game.cfg.mode = 4
+	game.cfg.skin = "triplet"
+	net.start_solo()
+	while net.game == null: await process_frame
+	var m: Node = net.game
+	_shut_shops(m)
+	var still := func() -> void:
+		while not m.live: await physics_frame
+		for b in m.bots:
+			b.brain.set_physics_process(false)
+			b.wish = Vector3.ZERO
+		await ticks(2)
+	await still.call()
+	var p: Node = m.player
+	var mine: Array = m.squad(p.team)
+	var other: Array = m.squad(1 - p.team)
+	ok("4 vs 4: your fighter decides your team", p.team == 1 and mine.size() == 4 and other.size() == 4, [p.team, mine.size(), other.size()])
+	var looks := {}
+	for a in m.act.values():
+		looks[a.get_meta("look")] = true
+		if cast[a.get_meta("look")][0] != a.team: ok("4 vs 4: right side", false, a.display)
+	ok("4 vs 4: eight different fighters with their own names", looks.size() == 8 and other[0].display == cast[other[0].get_meta("look")][1], looks.keys())
+	ok("4 vs 4: everybody has money and a gun", m.purses.size() == 8 and m.bots.all(func(b: Node) -> bool: return b.allowed.size() >= 3))
+	# friends: no damage, and bullets pass through them
+	var pal: Node = mine[1]
+	p._land(pal, 50.0, false, pal.eye())
+	ok("4 vs 4: friends cannot hurt each other", pal.hp == 100.0, pal.hp)
+	for a in m.act.values(): a.set_physics_process(false)
+	p.global_position = Vector3(0, 40, 0)
+	pal.global_position = Vector3(0, 40, -3)
+	other[0].global_position = Vector3(0, 40, -6)
+	for a in [p, pal, other[0]]: a._place_hitboxes()
+	await ticks(2)
+	var h: Dictionary = p.ray(p.eye(), p.eye() + Vector3(0, -0.4, -6.0).normalized() * 20.0)
+	ok("4 vs 4: you can shoot past your friends", h and h.collider.get_meta("actor") == other[0], h.collider.get_meta("actor").display if h and h.collider.has_meta("actor") else "nobody")
+	for a in m.act.values(): a.set_physics_process(true)
+	# the round lasts until one side is gone
+	for i in 3: other[i].take(999.0, p, "TEST", false, p.eye())
+	await ticks(3)
+	ok("4 vs 4: three down, the round goes on", m.live and p.stats.kills == 3 and other[0].stats.deaths == 1, p.stats.kills)
+	other[3].take(999.0, p, "TEST", false, p.eye())
+	await ticks(3)
+	ok("4 vs 4: the last one decides it", not m.live and m.scores == {0: 0, 1: 1} and m.score == [1, 0], m.scores)
+	# you go down first and the others play on
+	await still.call()
+	ok("4 vs 4: everybody is back", m.round_i == 2 and m.act.values().all(func(a: Node) -> bool: return not a.dead))
+	p.take(999.0, other[0], "TEST", false, p.eye())
+	await ticks(200)
+	ok("4 vs 4: out, but watching a friend", m.live and p.dead and p.watching != null and p.watching.team == p.team, p.watching)
+	for a in mine:
+		if not a.dead: a.take(999.0, other[0], "TEST", false, a.eye())
+	await ticks(3)
+	ok("4 vs 4: the other side can win too", not m.live and m.scores == {0: 1, 1: 1}, m.scores)
+	# first to seven
+	m.scores[1] = 6
+	await still.call()
+	for a in other: a.take(999.0, p, "TEST", false, p.eye())
+	while not m.over: await physics_frame
+	await ticks(5)
+	ok("4 vs 4: seven rounds win the match", m.scores[1] == 7 and m.round_i == 3, [m.scores, m.round_i])
+	ok("4 vs 4: the whole team dances", mine.all(func(a: Node) -> bool: return a.dancing >= 0 and a.body.visible) and other.all(func(a: Node) -> bool: return a.dancing == 6))
+	net.leave()
+	await ticks(60)
 
 func _party(part: int) -> void:
 	var half: int = Modes.RULES.size() / 2

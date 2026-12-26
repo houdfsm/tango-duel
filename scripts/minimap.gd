@@ -74,7 +74,7 @@ func _draw() -> void:
 	else:
 		draw_string(_fb, Vector2(14, 26), Arena.MAPS[Game.cfg.map].name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.ACC)
 		var x := 14.0
-		for e: Array in [["medkit", "MEDKIT"], ["health", "HEALTH"], ["ammo", "AMMO"], ["barrier", "WALL"], ["grenade", "GRENADE"]]:
+		for e: Array in [["medkit", "MEDKIT"], ["health", "HEALTH"], ["ammo", "AMMO"], ["barrier", "WALL"], ["grenade", "GRENADE"], ["stun", "PARALYZER"]]:
 			draw_rect(Rect2(x, size.y - 20, 8, 8), Pickup.COLORS[e[0]])
 			draw_string(_fb, Vector2(x + 12, size.y - 11), e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
 			x += 26 + _fb.get_string_size(e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x

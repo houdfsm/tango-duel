@@ -26,9 +26,9 @@ const DIFFS := [
 const CONTROLS := [
 	["fwd", "MOVE FORWARD", KEY_W, 102], ["back", "MOVE BACK", KEY_S, 103], ["left", "MOVE LEFT", KEY_A, 100], ["right", "MOVE RIGHT", KEY_D, 101],
 	["fire", "FIRE / FAST ATTACK", -MOUSE_BUTTON_LEFT, 111], ["ads", "AIM / HEAVY ATTACK", -MOUSE_BUTTON_RIGHT, 109], ["reload", "RELOAD", KEY_R, JOY_BUTTON_X],
-	["walk", "SILENT WALK / HOLD BREATH", KEY_SHIFT, JOY_BUTTON_LEFT_STICK], ["jump", "JUMP", KEY_SPACE, JOY_BUTTON_A], ["crouch", "CROUCH", KEY_CTRL, JOY_BUTTON_B], ["slide", "SLIDE", KEY_C, JOY_BUTTON_RIGHT_STICK],
+	["walk", "SILENT WALK / HOLD BREATH", KEY_SHIFT, JOY_BUTTON_LEFT_STICK], ["jump", "JUMP", KEY_SPACE, JOY_BUTTON_A], ["crouch", "CROUCH", KEY_CTRL, JOY_BUTTON_B], ["slide", "SLIDE (OR CROUCH WHILE RUNNING)", KEY_C, NONE],
 	["next", "NEXT WEAPON", -MOUSE_BUTTON_WHEEL_DOWN, JOY_BUTTON_Y], ["prev", "PREVIOUS WEAPON", -MOUSE_BUTTON_WHEEL_UP, NONE], ["last", "LAST WEAPON", KEY_Q, NONE],
-	["medkit", "USE MEDKIT", KEY_H, JOY_BUTTON_DPAD_UP], ["barrier", "PLACE WALL", KEY_E, JOY_BUTTON_RIGHT_SHOULDER], ["grenade", "THROW GRENADE", KEY_G, JOY_BUTTON_LEFT_SHOULDER],
+	["medkit", "USE MEDKIT", KEY_H, JOY_BUTTON_DPAD_UP], ["barrier", "PLACE WALL", KEY_E, JOY_BUTTON_RIGHT_SHOULDER], ["grenade", "THROW GRENADE", KEY_G, JOY_BUTTON_LEFT_SHOULDER], ["stun", "THROW PARALYZER", KEY_F, JOY_BUTTON_RIGHT_STICK],
 	["scope", "CHANGE SIGHT", KEY_V, JOY_BUTTON_DPAD_LEFT], ["shop", "WEAPON SHOP", KEY_B, JOY_BUTTON_DPAD_RIGHT], ["map", "BIG MAP", KEY_M, NONE], ["score", "SCOREBOARD", KEY_TAB, JOY_BUTTON_BACK],
 	["dance", "DANCE", KEY_T, JOY_BUTTON_DPAD_DOWN], ["stats", "SHOW STATISTICS", KEY_F3, NONE],
 	["w1", "WEAPON 1", KEY_1, NONE], ["w2", "WEAPON 2", KEY_2, NONE], ["w3", "WEAPON 3", KEY_3, NONE], ["w4", "WEAPON 4", KEY_4, NONE], ["w5", "WEAPON 5", KEY_5, NONE],
@@ -44,7 +44,7 @@ const EXPOSURE := [[1.0, 1.05, 1.0, 1.07], [1.0, 1.02, 1.0, 1.05], [1.0, 1.73, 1
 
 signal settings_changed
 
-var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 4, diff = 1, mode = 0, outline = true, best_wave = 0, steps = 0.5, bright = 1.0, update = true, optics = {}, fav = "ak47", name = "", aim_toggle = true, keys = {}, pads = {}, pad_sens = 1.0, vibrate = true}
+var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 4, diff = 1, mode = 0, outline = true, best_wave = 0, steps = 0.5, bright = 1.0, update = true, optics = {}, fav = "ak47", name = "", aim_toggle = true, keys = {}, pads = {}, pad_sens = 1.0, vibrate = true, assist = true, cross = 0, skin = "marlo"}
 var args := {}
 var _fade: ColorRect
 var _fade_label: Label
@@ -137,7 +137,15 @@ func load_cfg() -> void:
 				cfg[k] = v
 	cfg.diff = clampi(cfg.diff, 0, 3)
 	cfg.quality = clampi(cfg.quality, 0, 3)
-	cfg.mode = clampi(cfg.mode, 0, 3)
+	cfg.skin = Fighter.known(cfg.skin)
+	cfg.cross = clampi(int(cfg.cross), 0, 2)
+	cfg.mode = clampi(cfg.mode, 0, Modes.LIST.size() - 1)
+	# an action that is new in this version stays empty if you already use its key for something else
+	for joy: bool in [false, true]:
+		var mine: Dictionary = cfg.pads if joy else cfg.keys
+		for q: Array in CONTROLS:
+			if not mine.has(q[0]) and mine.values().has(int(q[3 if joy else 2])) and int(q[3 if joy else 2]) != NONE:
+				mine[q[0]] = NONE
 
 func save_cfg() -> void:
 	if args.has("auto") or args.has("shot") or args.has("nosave"):

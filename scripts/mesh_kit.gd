@@ -2,6 +2,7 @@ class_name MeshKit extends RefCounted
 ## Builds bevelled, UV-mapped meshes in code and merges them per material (few draw calls).
 
 var _tools := {}
+var world_uv := false      # texture runs on across neighbouring pieces
 
 func _tool(mat: Material) -> SurfaceTool:
 	if not _tools.has(mat):
@@ -32,7 +33,7 @@ func _poly(st: SurfaceTool, xf: Transform3D, pts: Array) -> void:
 	for i in range(1, pts.size() - 1):
 		for p: Vector3 in [pts[0], pts[i], pts[i + 1]]:
 			st.set_normal(wn)
-			st.set_uv(_uv(p, n))
+			st.set_uv(_uv(xf * p if world_uv else p, n))
 			st.add_vertex(xf * p)
 
 func box(mat: Material, size: Vector3, xf := Transform3D.IDENTITY, bevel := 0.004) -> MeshKit:

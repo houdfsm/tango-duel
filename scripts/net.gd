@@ -5,18 +5,19 @@ extends Node
 
 signal changed                  # somebody came, left, or the host changed the settings
 
-const MAX := 4
-const KEYS := ["mode", "map", "diff", "versus"]
+const MAX := 8
 ## What a guest may report. Everything else only the host decides.
 const FROM_GUEST := ["shot", "swing", "rocket", "nade", "boom", "wall", "absorb", "hurt", "died", "grab", "stats", "style", "loaded"]
-const COLORS := [Color("46c3ff"), Color("ffa63d"), Color("6be58f"), Color("e07dff")]
+const COLORS := [Color("46c3ff"), Color("ffa63d"), Color("6be58f"), Color("e07dff"), Color("ffe14d"), Color("ff7f9c"), Color("5ff0e0"), Color("c9c9d6")]
+## Everyone alone, two teams, or all together against the bots.
+enum { ALONE, TEAMS, COOP }
 
 var on := false                 # in a room
 var host := false
 var me := 0                     # my seat, 0 is the host
 var code := ""
 var roster := {}                # seat -> {name, peer}
-var room := {mode = 0, map = 0, diff = 1, versus = true}
+var room := {mode = 0, map = 0, diff = 1, sides = 0}
 var playing := false
 var game: Node                  # the running online match
 var busy := false               # connecting
@@ -70,7 +71,7 @@ func open_room() -> void:
 	notice = ""
 	var p: MultiplayerPeer
 	if Game.args.has("enet"):       # tests on one computer
-		p = ENetMultiplayerPeer.new()
+		p = _test_peer()
 		if p.create_server(int(Game.args.enet), 8) != OK:
 			p = null
 	else:
@@ -84,8 +85,8 @@ func open_room() -> void:
 	on = true
 	host = true
 	me = 0
-	roster = {0: {name = my_name(), peer = 1}}
-	room = {mode = Game.cfg.mode, map = Game.cfg.map, diff = Game.cfg.diff, versus = Game.cfg.mode != Modes.SURVIVAL}
+	roster = {0: {name = my_name(), peer = 1, team = 0}}
+	room = {mode = Game.cfg.mode, map = Game.cfg.map, diff = Game.cfg.diff, sides = COOP if Game.cfg.mode == Modes.SURVIVAL else ALONE}
 	changed.emit()
 
 ## Finds the code in whatever was pasted, even a whole message.
@@ -98,7 +99,7 @@ func join(text: String) -> void:
 	notice = ""
 	var p: MultiplayerPeer
 	if Game.args.has("enet"):
-		p = ENetMultiplayerPeer.new()
+		p = _test_peer()
 		p.create_client("127.0.0.1", int(Game.args.enet))
 	else:
 		code = find_code(text)
@@ -143,11 +144,9 @@ func _hello(who: String, ver: String) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	var no := ""
 	if ver.left(16) != version():
-		no = "YOU HAVE DIFFERENT VERSIONS OF THE GAME. BOTH OF YOU NEED THE LATEST ONE."
-	elif playing:
-		no = "THEY ARE IN THE MIDDLE OF A GAME. TRY AGAIN WHEN IT IS OVER."
+		no = "YOU HAVE DIFFERENT VERSIONS OF THE GAME. CLOSE IT AND OPEN IT AGAIN: IT UPDATES BY ITSELF."
 	elif roster.size() >= MAX:
-		no = "THE ROOM IS FULL (4 PLAYERS)."
+		no = "THE ROOM IS FULL (%d PLAYERS)." % MAX
 	for q in roster.values():
 		if q.peer == peer:
 			return
@@ -158,9 +157,11 @@ func _hello(who: String, ver: String) -> void:
 	while roster.has(seat):
 		seat += 1
 	var n := clean(who).to_upper()
-	roster[seat] = {name = n if n != "" else "PLAYER%d" % (seat + 1), peer = peer}
+	roster[seat] = {name = n if n != "" else "PLAYER%d" % (seat + 1), peer = peer, team = _small_team()}
 	_welcome.rpc_id(peer, seat)
 	_share()
+	if playing and not (game and game.over):      # straight into the game that is running
+		_start.rpc_id(peer, room)
 
 @rpc("authority", "reliable")
 func _welcome(seat: int) -> void:
@@ -179,7 +180,7 @@ func _lobby(r: Dictionary, s: Dictionary) -> void:
 	changed.emit()
 
 func _take_room(s: Dictionary) -> void:
-	room = {mode = clampi(s.mode, 0, 3), map = clampi(s.map, 0, 3), diff = clampi(s.diff, 0, 3), versus = bool(s.versus)}
+	room = {mode = clampi(s.mode, 0, 3), map = clampi(s.map, 0, Arena.MAPS.size() - 1), diff = clampi(s.diff, 0, 3), sides = clampi(s.sides, 0, 2)}
 
 func _share() -> void:
 	_lobby.rpc(roster, room)
@@ -188,7 +189,7 @@ func _share() -> void:
 func set_room(k: String, v: Variant) -> void:
 	room[k] = v
 	if room.mode == Modes.SURVIVAL:
-		room.versus = false
+		room.sides = COOP
 	_share()
 
 func _on_gone(peer: int) -> void:
@@ -199,11 +200,27 @@ func _on_gone(peer: int) -> void:
 			roster.erase(seat)
 			_share()
 
+func _small_team() -> int:
+	var n := [0, 0]
+	for q in roster.values():
+		n[q.team] += 1
+	return 0 if n[0] <= n[1] else 1
+
+func _test_peer() -> ENetMultiplayerPeer:
+	var p := ENetMultiplayerPeer.new()
+	p.peer_connected.connect(func(id: int) -> void: p.get_peer(id).set_timeout(0, 90000, 90000))
+	return p
+
 func can_start() -> bool:
-	return host and (roster.size() > 1 or not room.versus)
+	return host and (roster.size() > 1 or room.sides == COOP)
 
 func start() -> void:
 	if can_start():
+		var seats: Array = roster.keys()
+		seats.sort()
+		for i in seats.size():
+			roster[seats[i]].team = i % 2
+		_share()
 		_start.rpc(room)
 		_start(room)
 

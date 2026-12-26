@@ -59,7 +59,7 @@ func _load_map() -> void:
 	_dummy.spawn(at)
 	_robot = Fighter.new(_dummy, "swat")
 	add_child(_robot)
-	_dummy.cur = [0, 1, 4, 5][Game.cfg.map]
+	_dummy.cur = [0, 1, 4, 5, 6][Game.cfg.map]
 	_robot.hold(_dummy.cur)
 	_t = 0.0
 
@@ -108,7 +108,7 @@ func _build() -> void:
 	var title := UI.label("TANGO DUEL", 86, Color.WHITE)
 	title.add_theme_constant_override("line_spacing", -10)
 	v.add_child(title)
-	v.add_child(UI.label("SOLO OR ONLINE   /   4 GAME MODES   /   10 WEAPONS   /   4 ARENAS", 20, UI.ACC))
+	v.add_child(UI.label("SOLO OR ONLINE   /   4 GAME MODES   /   5 WAR ZONES   /   v" + str(ProjectSettings.get_setting("application/config/version")), 20, UI.ACC))
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
@@ -118,8 +118,8 @@ func _build() -> void:
 		r.add_theme_constant_override("separation", 8)
 		v.add_child(r)
 		for i in names.size():
-			var b := UI.button(names[i], func() -> void: pick.call(i), false, 17)
-			b.custom_minimum_size = Vector2(138, 44)
+			var b := UI.button(names[i], func() -> void: pick.call(i), false, 17 if names.size() < 5 else 14)
+			b.custom_minimum_size = Vector2(138 if names.size() < 5 else 109, 44)
 			for st in ["normal", "hover", "pressed"]:
 				b.get_theme_stylebox(st).content_margin_left = 4
 				b.get_theme_stylebox(st).content_margin_right = 4
@@ -157,6 +157,9 @@ func _build() -> void:
 		b.custom_minimum_size = Vector2(138, 42)
 		r.add_child(b)
 	_credit_card()
+	main.add_child(Updater.card())
+	if Game.cfg.update and Updater.version == "" and Updater._dir != "":
+		Updater.check()
 	_mark()
 	play.grab_focus()
 	if Net.on or Net.notice != "":

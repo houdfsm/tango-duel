@@ -29,12 +29,23 @@ var _hp := 100.0
 var _sh := 50.0
 var _slot_t := 0.0
 var _wname_t := 0.0
+var _glass: ColorRect
+var _lens: ShaderMaterial
+var _beat := 0.0
+var _range := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fb = Game.font_bold
 	fs = Game.font_semi
+	_lens = ShaderMaterial.new()
+	_lens.shader = load("res://scripts/scope.gdshader")
+	_glass = _layer(_lens)
+	_glass.visible = false
+	var v := ShaderMaterial.new()
+	v.shader = load("res://scripts/vignette.gdshader")
+	_layer(v)
 	p.dealt.connect(func(a: float, head: bool, killed: bool, pos: Vector3, on_shield: bool) -> void:
 		hit_t = 0.22 if not killed else 0.5
 		hit_col = RED if killed else (ORG if head else W)
@@ -54,6 +65,20 @@ func _ready() -> void:
 		if ph == "got":
 			toast = {drink = "+1 SHIELD POTION", medkit = "+1 MEDKIT", barrier = "+1 SHIELD WALL", grenade = "+1 GRENADE", ammo = "AMMO REFILLED", health = "+40 HEALTH"}[k]
 			toast_t = 1.6)
+
+func _layer(m: ShaderMaterial) -> ColorRect:
+	var r := ColorRect.new()
+	r.material = m
+	r.show_behind_parent = true
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(r)
+	return r
+
+## Draws the scope once behind the loading screen.
+func rehearse(on: bool) -> void:
+	set_process(not on)
+	_glass.visible = on
 
 func announce(a: String, b: String, c: Color, t: float) -> void:
 	big = a
@@ -87,6 +112,21 @@ func _process(delta: float) -> void:
 	for n in says: n.t -= delta
 	says = says.filter(func(n: Dictionary) -> bool: return n.t > 0.0)
 	feed = feed.filter(func(n: Dictionary) -> bool: return n.t > 0.0)
+	_glass.visible = p.scoped
+	if p.scoped:
+		_lens.set_shader_parameter("aspect", size.x / size.y)
+		_lens.set_shader_parameter("power", 8.0 if p.sight().id == "scope8" else 4.0)
+		_lens.set_shader_parameter("eye", p.lens)
+		_lens.set_shader_parameter("open", smoothstep(0.86, 1.0, p.ads_f))
+		_lens.set_shader_parameter("px", 2.6 / get_viewport_rect().size.y / maxf(0.5, get_viewport().get_screen_transform().get_scale().y))
+		var h := p.ray(p.eye(), p.eye() + p.aim() * 200.0, Actor.L_WORLD | 4)
+		_range = p.eye().distance_to(h.position) if h else 0.0
+	# your own heart gets loud when you are nearly out
+	var hurt := clampf((45.0 - p.hp) / 45.0, 0.0, 1.0) if not p.dead and m.live else 0.0
+	_beat -= delta
+	if hurt > 0.0 and _beat <= 0.0:
+		_beat = lerpf(1.05, 0.55, hurt)
+		Sfx.play("heart", lerpf(-12.0, -2.0, hurt))
 	queue_redraw()
 
 func txt(f: Font, pos: Vector2, s: String, size: int, c: Color, al := 0, shadow := true) -> void:
@@ -231,11 +271,13 @@ func _cross(c: Vector2) -> void:
 		return
 	if a < 0.05:
 		if p.sight().id == "holo":
-			draw_arc(c, 21.0, 0, TAU, 40, Color(1.0, 0.2, 0.12, 0.85), 1.8, true)
+			draw_arc(c, 21.0, 0, TAU, 48, Color(1.0, 0.15, 0.08, 0.22), 6.0, true)
+			draw_arc(c, 21.0, 0, TAU, 48, Color(1.0, 0.25, 0.16, 0.9), 1.5, true)
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 				draw_line(c + d * 21.0, c + d * 27.0, Color(1.0, 0.2, 0.12, 0.85), 2.0)
-		draw_circle(c, 3.4, Color(0, 0, 0, 0.35))
-		draw_circle(c, 2.4, Color(1.0, 0.2, 0.12))
+		draw_circle(c, 6.0, Color(1.0, 0.12, 0.06, 0.16))
+		draw_circle(c, 3.6, Color(1.0, 0.12, 0.06, 0.35))
+		draw_circle(c, 1.9, Color(1.0, 0.35, 0.25))
 		return
 	var px := tan(deg_to_rad(p.spread_deg())) / tan(deg_to_rad(p.cam.fov) * 0.5) * size.y * 0.5
 	if w.kind == "melee":
@@ -253,24 +295,17 @@ func _cross(c: Vector2) -> void:
 		draw_line(c + d * gap, c + d * (gap + 9), Color(W, a), 2.0)
 	draw_circle(c, 1.5, Color(W, a))
 
+## The glass itself is a shader; this adds the range and your breath.
 func _scope(c: Vector2, s: Vector2) -> void:
-	var r := s.y * 0.43
-	draw_arc(c, r + 1000.0, 0, TAU, 128, Color.BLACK, 2000.0)
-	draw_arc(c, r, 0, TAU, 128, Color(0.02, 0.02, 0.02), 10.0, true)
-	draw_arc(c, r - 9, 0, TAU, 128, Color(0, 0, 0, 0.35), 16.0, true)
-	draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(0, 0, 0, 0.9), 1.5)
-	draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(0, 0, 0, 0.9), 1.5)
-	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN]:
-		draw_line(c + d * r, c + d * r * 0.45, Color.BLACK, 5.0)
-	if p.sight().id == "scope4":
-		# combat scope: a glowing chevron on the target
-		draw_polyline(PackedVector2Array([c + Vector2(-11, 13), c, c + Vector2(11, 13)]), Color(1, 0.18, 0.1), 2.6, true)
-		txt(fs, c + Vector2(r * 0.72, -8), "4X", 16, Color(0, 0, 0, 0.7), 1, false)
-		return
-	txt(fs, c + Vector2(r * 0.72, -8), "8X", 16, Color(0, 0, 0, 0.7), 1, false)
-	for i in range(1, 5):
-		draw_line(c + Vector2(-6, i * 26), c + Vector2(6, i * 26), Color(0, 0, 0, 0.9), 1.5)
-	draw_circle(c, 2.0, Color(1, 0.15, 0.1))
+	var r := s.y * 0.435
+	if _range > 0.0:
+		txt(fs, c + Vector2(r * 0.52, r * 0.44), "%d m" % roundi(_range), 17, Color(1.0, 0.35, 0.2, 0.85), 1, false)
+	var y := c.y + r * 0.7
+	if p.breath < 0.995:
+		draw_rect(Rect2(c.x - 45, y, 90, 4), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(c.x - 45, y, 90 * maxf(0.0, p.breath), 4), W if p.breath > 0.0 else RED)
+	else:
+		txt(fs, Vector2(c.x, y + 4), "HOLD %s TO STEADY" % Game.key_label("sprint"), 14, Color(W, 0.55), 1)
 
 func _top(s: Vector2) -> void:
 	var x := s.x * 0.5

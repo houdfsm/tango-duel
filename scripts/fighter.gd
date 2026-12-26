@@ -33,6 +33,7 @@ var _crouch := 0.0
 var _air := 0.0
 var _limp: PhysicalBoneSimulator3D
 var _limp_on := false
+var _resting := false
 var _mod: AimPose
 var _mesh: MeshInstance3D
 var _low := 0.0
@@ -143,6 +144,10 @@ func muzzle() -> Vector3:
 
 # --- dances --------------------------------------------------------------------
 func dance(id: String) -> void:
+	if _resting:
+		_resting = false
+		anim.active = true
+		_mod.active = true
 	if ghost:
 		set_ghost(false)
 	emote = id
@@ -201,6 +206,7 @@ func _build_limp() -> void:
 		_limp.add_child(pb)
 
 func die(push: Vector3) -> void:
+	_resting = false
 	emote = ""
 	if _disco:
 		_disco.visible = false
@@ -244,14 +250,14 @@ func _drop_gun(push: Vector3) -> void:
 	r.linear_velocity = push * 1.5 + Vector3(randf_range(-1, 1), 2.0, randf_range(-1, 1))
 	r.angular_velocity = Vector3(randf_range(-5, 5), randf_range(-5, 5), randf_range(-5, 5))
 	wpn.node.visible = false
-	get_tree().create_timer(12.0, false).timeout.connect(func() -> void:
-		if is_instance_valid(r): r.queue_free())
+	r.create_tween().tween_callback(r.queue_free).set_delay(12.0)
 
 func revive() -> void:
 	if _limp_on:
 		_limp.physical_bones_stop_simulation()
 		_limp_on = false
 	_mod.active = true
+	_resting = false
 	sk.reset_bone_poses()
 	emote = ""
 	_aim = 1.0
@@ -264,6 +270,16 @@ func revive() -> void:
 # --- every frame -------------------------------------------------------------------
 func _process(delta: float) -> void:
 	if _limp_on or not visible:
+		return
+	# nobody can see this fighter: keep the body in place, skip the expensive posing
+	var cm := get_viewport().get_camera_3d()
+	var rest_now := not on_screen and emote == "" and not first_person and cm != null and cm.global_position.distance_squared_to(global_position) > 144.0
+	if rest_now != _resting:
+		_resting = rest_now
+		anim.active = not rest_now
+		_mod.active = not rest_now
+	if rest_now:
+		global_transform = Transform3D(Basis(Vector3.UP, actor.yaw + PI).scaled(Vector3.ONE * SCALE * actor.size), actor.global_position)
 		return
 	var v := Vector3(actor.velocity.x, 0, actor.velocity.z)
 	var lv := Basis(Vector3.UP, -actor.yaw) * v

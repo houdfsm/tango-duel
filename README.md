@@ -1,18 +1,18 @@
 # Tango Duel
 
-**An arena shooter for Windows: play online with up to 3 friends or against bots, with realistic weapons, human fighters, four game modes and a lot of dancing. Game created by Tango.**
+**An arena shooter for Windows: play online with up to 7 friends or against bots, in five big war zones, with realistic weapons and scopes, human fighters and four game modes. It keeps itself up to date. Game created by Tango.**
 
 ![Main menu](docs/menu.jpg)
 
-| Play with friends: pick any mode | Online party |
+| Play with friends: 8 in one room | Online in Blackgate Prison |
 |---|---|
 | ![](docs/friends.jpg) | ![](docs/online.jpg) |
 
-| Survival: giants and tiny samurai | Party: big heads |
+| Blackgate Prison | Sniper scope |
 |---|---|
-| ![](docs/survival.jpg) | ![](docs/party.jpg) |
-| **Dance, and the bot may join in** | **Rust Harbor** |
-| ![](docs/dance.jpg) | ![](docs/harbor.jpg) |
+| ![](docs/prison.jpg) | ![](docs/scope.jpg) |
+| **Sunstone Ruins** | **Rust Harbor** |
+| ![](docs/ruins.jpg) | ![](docs/harbor.jpg) |
 | **Neon District** | **Frostline Bunker** |
 | ![](docs/neon.jpg) | ![](docs/frost.jpg) |
 
@@ -25,24 +25,34 @@
 Windows may show "Windows protected your PC", because the app is not code-signed.
 Click **More info**, then **Run anyway**.
 
+### Updates
+
+You only do this once. From version 1.3.0 on, the game looks for a new version when it starts, downloads it in the background, checks that the file is complete, and restarts as the new version. Click **LATER** to keep playing: it is then installed when you close the game. You can turn this off with **Settings > Automatic updates**.
+
+- Versions 1.2.0 and older cannot update themselves. Download the zip one last time.
+- Keep the game in a normal folder, such as Documents or the Desktop. In a protected folder like Program Files it can only show you a link to the download page.
+- To check for updates, the game contacts GitHub. It sends nothing about you or your PC.
+
 The first launch takes about 15 seconds while the graphics card prepares its shaders. After that it takes a few seconds.
 
-**You need:** Windows 10 or 11 (64-bit), a graphics card with Vulkan support (Intel, AMD or NVIDIA), 4 GB of RAM, and about 500 MB of disk space.
+**You need:** Windows 10 or 11 (64-bit), a graphics card with Vulkan support (Intel, AMD or NVIDIA), 4 GB of RAM, and about 2 GB of free disk space (updates need room to unpack).
 
 Keep all the files in the folder together: **godot_iroh.dll** is needed for online play.
 
 ## Play with friends
 
-Up to 4 players, each at home. No account, no router setup, and only the host has to choose the game.
+Up to 8 players, each at home. No account, no router setup, and only the host has to choose the game.
 
-1. Everyone downloads the **same version** of the game.
+1. Everyone needs the **same version** of the game. It updates itself, so just start it once.
 2. One player clicks **PLAY WITH FRIENDS > OPEN A ROOM**, then **COPY INVITATION**, and sends that message to the others (Discord, WhatsApp, anything).
 3. The others copy the whole message, click **PLAY WITH FRIENDS > PASTE AND JOIN**.
 4. The host picks the game mode, the arena and the sides, then clicks **START**.
 
-| | Against each other | Together against bots |
+**Sides:** everyone alone, two teams, or all together against bots.
+
+| | Alone or in two teams | Together against bots |
 |---|---|---|
-| **Duel** | Last one standing wins the round | Your team against as many bots |
+| **Duel** | Last player or team standing wins the round | Your team against as many bots |
 | **Gun Game** | First to 10 kills | First to 10 kills, with bots in the race |
 | **Survival** | | More enemies per player. Fallen friends return at the next wave |
 | **Party** | A random player becomes the giant or the tiny one | The bots do |
@@ -52,7 +62,7 @@ Up to 4 players, each at home. No account, no router setup, and only the host ha
 Good to know:
 
 - Windows may ask whether to allow the game on your network the first time. Click **Allow**.
-- The room closes when the host leaves. Friends cannot join in the middle of a game, only between games.
+- The room closes when the host leaves. Friends can join in the middle of a game, and a player with a slow PC drops in as soon as their game has loaded.
 - Players connect directly to each other when possible, so people in your room could see your internet (IP) address. Only play with people you trust.
 - If a direct connection is impossible, the game uses the free public relays of [Iroh](https://www.iroh.computer). They have speed limits and no guarantee, so a game may then lag.
 
@@ -93,7 +103,8 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 - **Human fighters** with motion-captured movement that aim, reload, drink, crouch and fall like people.
 - **8 dances.** The bot sometimes puts its gun down and joins you. If it wins, it dances over you.
 - **Shields:** potions to drink and energy walls to place. More of both spawn around each map.
-- **4 maps** and **4 bot levels:** Easy, Normal, Hard, Insane. The bot only reacts to what it can see or hear.
+- **5 maps** full of places to hide: Rust Harbor, Sunstone Ruins, Neon District, Frostline Bunker and **Blackgate Prison**, a ruined cell block with watchtowers and barbed wire. Houses, trenches of sandbags, wrecks, rooftops and tunnels.
+- **4 bot levels:** Easy, Normal, Hard, Insane. The bot only reacts to what it can see or hear.
 
 - **Sliding:** slide under fire, and jump out of a slide to keep your speed.
 - **Real footsteps** for stone, sand and snow. Their volume has its own slider in Settings.
@@ -101,6 +112,8 @@ Keys follow their position on the keyboard, so on AZERTY you move with ZQSD. The
 ## Aiming
 
 Press **V** to change the sight on your weapon: iron sights, red dot, 2X holographic, 4X scope, or 8X on the sniper. Each weapon takes the sights that suit it, and the game remembers your choice.
+
+Scopes work like real ones: a round lens with an etched reticle and the distance to the target. Your breathing moves the aim, so hold **Shift** to hold your breath for a steady shot.
 
 Bullets go where you point. **Settings > Aim assist** has three levels:
 
@@ -116,16 +129,16 @@ The crosshair turns red when it is on an enemy.
 
 | | Low | Normal | High |
 |---|---|---|---|
-| Resolution | 60% | 80%, sharpened | 100% (up to 1440 lines) |
-| Shadows | Hard, close by | Soft | Soft, detailed, far, also from lamps |
+| Resolution | 60% | 80%, sharpened | 85%, sharpened. 100% on a separate graphics card (up to 1440 lines) |
+| Shadows | Hard, close by | Soft | Soft, detailed, far. Also from lamps on a separate graphics card |
 | Textures | Soft | Sharp | Sharpest, also at flat angles |
 | Edges | Not smoothed | Smoothed | Smoothed (4x MSAA on a separate graphics card) |
-| Extras | None | Glow, bullet holes | Glow, more bullet holes, contact shadows, light in fog, reflections on wet streets |
+| Extras | None | Glow, bullet holes | Glow, more bullet holes, contact shadows, reflections on wet streets. Light in fog on a separate graphics card |
 | Rain and snow | Light | Medium | Full |
 
-Brightness is matched between the levels. **Dynamic resolution** lowers the resolution a little when the graphics card cannot keep up.
+Brightness is matched between the levels, and has its own slider in Settings. **Dynamic resolution** lowers the resolution a little when the graphics card cannot keep up.
 
-Measured in bot matches at 1920x1200 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** 80 to 102 FPS, **High** 42 to 60 FPS, depending on the map. If it runs slowly, choose Low.
+Measured at 1920x1080 on a laptop with Intel integrated graphics (Core Ultra 5 135U): **Normal** about 88 to 108 FPS, **High** about 50 to 64 FPS, depending on the map. If it runs slowly, choose Low.
 
 The game only draws what you are looking at: things outside your view or hidden behind walls are skipped. Press **F3** in a match to see how much is being drawn.
 
@@ -146,9 +159,10 @@ To build the app yourself: **Editor > Manage Export Templates > Download**, then
 | `scripts/weapons.gd` | Weapon stats and models |
 | `scripts/modes.gd` | Game modes, party rules, jokes |
 | `scripts/fighter.gd`, `rig.gd` | The human body: posing, dances, falling |
-| `scripts/arena.gd` | The four maps |
+| `scripts/arena.gd` | The five maps |
 | `scripts/game.gd` | Settings, difficulty levels, graphics presets |
 | `scripts/net.gd`, `lobby.gd`, `online.gd` | Rooms, the room screen, online matches |
+| `scripts/updater.gd` | Automatic updates |
 | `scripts/match.gd`, `hud.gd`, `menu.gd` | Rounds, on-screen display, menus |
 
 Tests (run from the project folder):
@@ -178,9 +192,11 @@ godot --headless --path . -s tools/modes_test.gd
 
 ## Publishing a new version
 
-Push a version tag and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
+Set the new number in `project.godot` (`config/version`) and `export_presets.cfg`, commit and push. Then push the same number as a tag, and GitHub builds the app and adds it to the releases page (see `.github/workflows/release.yml`):
 
 ```
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.3.1
+git push origin v1.3.1
 ```
+
+Players get the new version by themselves the next time they start the game.

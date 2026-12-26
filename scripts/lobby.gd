@@ -67,7 +67,7 @@ func _front() -> void:
 	_name.text_changed.connect(func(t: String) -> void: Game.cfg.name = t)
 	_box.add_child(_name)
 	_box.add_child(HSeparator.new())
-	_text("START A ROOM and send the code to up to 3 friends.")
+	_text("START A ROOM and send the code to up to 7 friends.")
 	var h := UI.button("OPEN A ROOM", func() -> void:
 		Game.save_cfg()
 		Net.open_room(), true, 28)
@@ -106,17 +106,24 @@ func _room() -> void:
 	r.add_child(copy)
 	var seats: Array = Net.roster.keys()
 	seats.sort()
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 24)
+	_box.add_child(g)
 	for i in Net.MAX:
-		var h := _row()
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
+		h.custom_minimum_size.x = 308
+		g.add_child(h)
 		var c := ColorRect.new()
 		c.custom_minimum_size = Vector2(6, 26)
 		c.color = Net.COLORS[i] if i < seats.size() else Color(1, 1, 1, 0.12)
 		h.add_child(c)
 		if i < seats.size():
 			c.color = Net.COLORS[seats[i]]
-			h.add_child(UI.label(str(Net.roster[seats[i]].name) + ("   (HOST)" if seats[i] == 0 else "") + ("   YOU" if seats[i] == Net.me else ""), 22))
+			h.add_child(UI.label(str(Net.roster[seats[i]].name) + ("   (HOST)" if seats[i] == 0 else "") + ("   YOU" if seats[i] == Net.me else ""), 20))
 		else:
-			h.add_child(UI.label("waiting for a friend...", 20, Color(1, 1, 1, 0.35), false))
+			h.add_child(UI.label("free place", 18, Color(1, 1, 1, 0.35), false))
 	_box.add_child(HSeparator.new())
 	var q: Dictionary = Net.room
 	var pick := func(title: String, names: Array, cur: int, cb: Callable) -> void:
@@ -135,13 +142,13 @@ func _room() -> void:
 	pick.call("GAME", Modes.LIST.map(func(m: Dictionary) -> String: return m.name), q.mode, func(i: int) -> void: Net.set_room("mode", i))
 	pick.call("ARENA", Arena.MAPS.map(func(m: Dictionary) -> String: return m.name), q.map, func(i: int) -> void: Net.set_room("map", i))
 	if q.mode != Modes.SURVIVAL:
-		pick.call("SIDES", ["AGAINST EACH OTHER", "TOGETHER AGAINST BOTS"], 0 if q.versus else 1, func(i: int) -> void: Net.set_room("versus", i == 0))
-	if not q.versus:
+		pick.call("SIDES", ["EVERYONE ALONE", "TWO TEAMS", "TOGETHER VS BOTS"], q.sides, func(i: int) -> void: Net.set_room("sides", i))
+	if q.sides == Net.COOP:
 		pick.call("BOTS", Game.DIFFS.map(func(m: Dictionary) -> String: return m.name), q.diff, func(i: int) -> void: Net.set_room("diff", i))
 	if Net.host:
 		var go := UI.button("START" if Net.can_start() else "WAITING FOR A FRIEND TO JOIN", Net.start, true, 30)
 		go.disabled = not Net.can_start()
 		_box.add_child(go)
 	else:
-		_text("The host starts the game.", 20, UI.ACC2, true)
+		_text("The host starts the game. If one is already running, you drop straight into it.", 20, UI.ACC2, true)
 	_box.add_child(UI.button("CLOSE THE ROOM" if Net.host else "LEAVE", func() -> void: Net.leave()))

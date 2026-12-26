@@ -107,12 +107,12 @@ static func settings(on_close: Callable) -> Control:
 		qd.text = Game.QUALITY_DESC[i + 1]))
 	v.add_child(qd)
 	row.call("Aim assist", choice(["Off", "Normal", "Strong"], Game.cfg.assist, func(i: int) -> void: Game.set_opt("assist", i)))
-	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Invert mouse Y", "invert"]]:
+	for t: Array in [["Red glow around enemies", "outline"], ["Dynamic resolution (keeps FPS up)", "dynres"], ["Fullscreen", "fullscreen"], ["VSync", "vsync"], ["Show FPS", "fps"], ["Automatic updates", "update"], ["Invert mouse Y", "invert"]]:
 		var c := CheckButton.new()
 		c.button_pressed = Game.cfg[t[1]]
 		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))
 		row.call(t[0], c)
-	for t: Array in [["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
+	for t: Array in [["Brightness", "bright", 0.6, 1.6, 0.02], ["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
 		var h := HBoxContainer.new()
 		var s := HSlider.new()
 		s.min_value = t[2]
@@ -121,7 +121,7 @@ static func settings(on_close: Callable) -> Control:
 		s.value = Game.cfg[t[1]]
 		s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var pct: bool = t[3] == 1.0
+		var pct: bool = t[3] == 1.0 or t[1] == "bright"
 		var show := func(x: float) -> String: return "%d%%" % roundi(x * 100.0) if pct else ("%d" % x if t[3] > 50.0 else "%.2f" % x)
 		var l := label(show.call(s.value), 19)
 		l.custom_minimum_size.x = 60

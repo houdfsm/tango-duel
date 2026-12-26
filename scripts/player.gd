@@ -23,6 +23,10 @@ var _throw := 0.0
 var _roll := 0.0
 var _tilt := 0.0
 var scoped := false
+var breath := 1.0             # air left for a steady shot
+var steady := 0.0
+var lens := Vector2.ZERO      # how far your eye is off the middle of the scope
+var _drift := Vector2.ZERO
 var control := true
 var on_target := false        # the crosshair is on an enemy
 var in_sight := {}            # visible enemies, for the health bars
@@ -320,10 +324,30 @@ func _process(delta: float) -> void:
 	var af := smoothstep(0.0, 1.0, ads_f)
 	scoped = full and ads_f > 0.86
 	vm.visible = not scoped
+	_breathe(delta, t)
 	var fv: float = Game.vfov() + (5.0 if _speed > 6.4 else 0.0) + slide_f * 9.0
 	var zoomed: float = rad_to_deg(2.0 * atan(tan(deg_to_rad(Game.vfov()) * 0.5) * zoom()))
 	cam.fov = lerpf(cam.fov, lerpf(fv, zoomed, (1.0 if scoped else af * 0.6) if full else af), minf(1.0, delta * 22.0))
 	_view_model(delta, w, af, amt, t)
+
+## Nobody holds a long rifle perfectly still. Hold SPRINT to stop breathing for a moment.
+func _breathe(delta: float, t: float) -> void:
+	var hold := scoped and control and Input.is_action_pressed("sprint") and breath > 0.0
+	if hold and steady < 0.05:
+		Sfx.play("breath", -12.0)
+	breath = clampf(breath + delta * (-0.27 if hold else 0.35), 0.0 if hold else -0.3, 1.0)
+	if breath <= 0.0 and hold: breath = -0.3
+	steady = move_toward(steady, 1.0 if hold else 0.0, delta * 4.0)
+	var amp := 0.0
+	if scoped:
+		amp = deg_to_rad(0.17 if zoom() < 0.2 else 0.24) * (1.0 + minf(_speed, 5.0) * 0.45) * (0.55 if crouch_f > 0.5 else 1.0) * (1.0 - steady * 0.93) * (1.5 if breath < 0.0 else 1.0)
+	var now := Vector2(sin(t * 0.83) + 0.45 * sin(t * 1.9 + 1.0), 0.8 * sin(t * 1.27 + 0.6) + 0.35 * sin(t * 2.6)) * amp
+	if control and not dead:
+		yaw = wrapf(yaw + now.x - _drift.x, -PI, PI)
+		pitch = clampf(pitch + now.y - _drift.y, -1.5, 1.5)
+	_drift = now
+	var want := Vector2(_sway.x, -_sway.y) * 4.2 + Vector2(_kick.x, -_kick.z) * 0.10 + now * 5.0
+	lens = lens.lerp(want.limit_length(0.5), minf(1.0, delta * 9.0))
 
 func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -> void:
 	_sway = _sway.lerp(Vector2.ZERO, minf(1.0, delta * 9.0))

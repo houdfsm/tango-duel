@@ -1,5 +1,6 @@
 extends SceneTree
 ## Plays through the special rules of each mode: godot --headless --path . -s tools/modes_test.gd
+## Faster in three copies at once: add -- --part=1, --part=2 (party, first half), --part=3 (party, second half)
 var fails := 0
 
 func ok(name: String, cond: bool, info: Variant = "") -> void:
@@ -35,6 +36,15 @@ func _init() -> void:
 	game.args["shot_none"] = "1"
 	var keep: Dictionary = game.cfg.duplicate()
 	Engine.time_scale = 1.0
+	var part := int(game.args.get("part", "0"))
+	if part < 2: await _fights()
+	if part != 1: await _party(part)
+	for k in keep: game.cfg[k] = keep[k]
+	game.save_cfg()
+	print("MODES TEST fails=", fails)
+	quit(fails)
+
+func _fights() -> void:
 	# --- gun game
 	var m: Node = await start(1)
 	var p: CharacterBody3D = m.player
@@ -79,10 +89,14 @@ func _init() -> void:
 	while not m.over: await physics_frame
 	ok("survival: ends when you fall", true)
 	await end(m)
+
+func _party(part: int) -> void:
+	var half: int = Modes.RULES.size() / 2
 	# --- party rules
 	for i in Modes.RULES.size():
-		m = await start(3, {rule = str(i)})
-		p = m.player
+		if part == 2 and i >= half or part == 3 and i < half: continue
+		var m: Node = await start(3, {rule = str(i)})
+		var p: CharacterBody3D = m.player
 		var r: Dictionary = Modes.RULES[i]
 		await ticks(5)
 		var good: bool = is_equal_approx(p.grav_k, r.get("grav", 1.0)) and is_equal_approx(m.bot.size, r.get("bot_size", 1.0)) and is_equal_approx(m.bot.big_head, r.get("head", 1.0)) and m.bot.hp <= r.get("bot_hp", 100.0)
@@ -91,7 +105,3 @@ func _init() -> void:
 		good = good and h > 1.25 * m.bot.size and h < 2.1 * m.bot.size
 		ok("party: " + r.name, good, "head at %.2f" % h)
 		await end(m)
-	for k in keep: game.cfg[k] = keep[k]
-	game.save_cfg()
-	print("MODES TEST fails=", fails)
-	quit(fails)

@@ -7,7 +7,8 @@ const DELAY := 100.0          # other players are shown this many ms late, so th
 const STRIDE := 30
 
 var act := {}                 # number -> Actor
-var versus := true
+var versus := true            # against each other (alone or in two teams), not against bots
+var squads := false           # two teams
 var scores := {}              # side -> rounds won
 var level := {}               # gun game: number -> kills
 var _loaded := {}
@@ -20,11 +21,16 @@ var _tick := 0
 var _aim_t := 0.0
 var _heads := {}              # number -> their stats
 var _star := -1
+var _ri := -1
+var _age := 0.0               # how long this round has been running
+var _clock_t := 0.0
+var _wait_msg := 0.0
 
 func _ready() -> void:
 	_world()
 	mode = Net.room.mode
-	versus = Net.room.versus and mode != Modes.SURVIVAL
+	versus = Net.room.sides != Net.COOP and mode != Modes.SURVIVAL
+	squads = versus and Net.room.sides == Net.TEAMS
 	var seats: Array = Net.roster.keys()
 	seats.sort()
 	for s: int in seats:
@@ -32,10 +38,14 @@ func _ready() -> void:
 	if not versus:
 		for i in (3 + seats.size() if mode == Modes.SURVIVAL else seats.size()):
 			_add_net_bot(i)
+	if squads:
+		scores = {0: 0, 1: 0}
 	for a: Actor in act.values():
 		for b: Actor in act.values():
 			if a.team != b.team:
 				a.foes.append(b)
+			elif a != b:
+				a.add_collision_exception_with(b)      # friends never block each other
 		scores[a.team] = 0
 		level[a.aid] = 0
 		_buf[a.aid] = []
@@ -60,14 +70,19 @@ func _ready() -> void:
 	_screen()
 	hud.announce("GET READY", "WAITING FOR EVERYONE TO LOAD", Hud.W, 60.0)
 	await _warm_up()
+	if Game.args.has("block"):     # test hooks: a computer that hangs or loads slowly
+		OS.delay_msec(int(float(Game.args.block) * 1000.0))
+	if Game.args.has("slow"):       # tests: a computer that needs this many seconds to load
+		await get_tree().create_timer(float(Game.args.slow)).timeout
 	Net.game = self
-	Net.changed.connect(_check_left)
-	_check_left()
+	Net.changed.connect(_roster_changed)
+	_roster_changed()
 	if Net.host:
-		var t := 0.0
-		while t < 40.0 and Net.roster.keys().any(func(s: int) -> bool: return s != 0 and not _loaded.has(s)):
+		_loaded[0] = true
+		var until := Time.get_ticks_msec() + 1000 * int(Game.args.get("patience", "45"))
+		while (Time.get_ticks_msec() < until and not _waiting().is_empty()) or not _enough():
 			await get_tree().physics_frame
-			t += 1.0 / 60.0
+			_say_waiting()
 		await _wait(0.4)
 		_started = true
 		match mode:
@@ -79,17 +94,38 @@ func _exit_tree() -> void:
 	if Net.game == self:
 		Net.game = null
 
+## People whose computer is still loading.
+func _waiting() -> Array:
+	return Net.roster.keys().filter(func(s: int) -> bool: return not _loaded.has(s))
+
+## A versus game needs somebody ready on both sides; nobody is dragged into a fight half loaded.
+func _enough() -> bool:
+	var sides := {}
+	for a: Actor in people():
+		if _loaded.has(a.aid): sides[a.team] = true
+	return sides.size() >= (2 if versus else 1)
+
+func _say_waiting() -> void:
+	_wait_msg -= 1.0 / 60.0
+	var w := _waiting()
+	if _wait_msg <= 0.0 and not w.is_empty():
+		_wait_msg = 1.0
+		Net.cast("waiting", [", ".join(w.map(func(s: int) -> String: return Net.roster[s].name).slice(0, 3))])
+
 func _add_person(s: int) -> void:
 	var mine := s == Net.me
 	var a: Actor = Player.new() if mine else Actor.new()
-	var look: String = "swat" if not versus or s % 2 == 0 else "soldier"
+	var team: int = Net.roster[s].team if squads else (s if versus else 0)
+	var look: String = "swat" if not versus or team % 2 == 0 else "soldier"
 	if mine:
 		player = a
 		player.look = look
 	a.remote = not mine
 	a.aid = s
-	a.team = s if versus else 0
-	a.tint = Net.COLORS[s % 4]
+	a.team = team
+	a.tint = Net.COLORS[s % Net.COLORS.size()]
+	if squads:
+		a.tint = Hud.BLUE if team == Net.roster[Net.me].team else Hud.RED
 	add_child(a)
 	a.display = Net.roster[s].name
 	var f := Fighter.new(a, look)
@@ -97,7 +133,33 @@ func _add_person(s: int) -> void:
 	add_child(f)
 	if mine:
 		f.set_ghost(true)
+	else:
+		f.hold(a.cur)
 	act[s] = a
+
+## Somebody joined a game that is already running.
+func _add_late(s: int) -> void:
+	_add_person(s)
+	var a: Actor = act[s]
+	level[s] = 0
+	_buf[s] = []
+	if not scores.has(a.team): scores[a.team] = 0
+	for b: Actor in act.values():
+		if b == a:
+			continue
+		if a.team != b.team:
+			a.foes.append(b)
+			b.foes.append(a)
+			if b.brain: b.brain.listen(a)
+			if b == player and brain2: brain2.listen(a)
+		else:
+			a.add_collision_exception_with(b)
+			b.add_collision_exception_with(a)
+	player.mates.append(a)
+	_park(a)
+	_on_settings()
+	_update_score()
+	hud.kill(a.display + " JOINED THE GAME", Hud.W)
 
 func _add_net_bot(i: int) -> void:
 	var b := Actor.new()
@@ -130,7 +192,7 @@ func _side(a: Actor) -> int:
 
 func _value(a: Actor) -> int:
 	if mode == Modes.GUN_GAME: return level[a.aid]
-	return scores.get(a.team, 0) if versus else a.stats.kills
+	return scores.get(a.team, 0) if versus and not squads else a.stats.kills
 
 func _update_score() -> void:
 	var best := 0
@@ -145,6 +207,8 @@ func _update_score() -> void:
 func labels() -> Array:
 	if not versus:
 		return ["YOU" if mode == Modes.GUN_GAME else "TEAM", "BOTS"]
+	if squads and mode != Modes.GUN_GAME:
+		return ["TEAM", "ENEMY"]
 	if player.foes.size() == 1:
 		return ["YOU", player.foes[0].display.left(9)]
 	return ["YOU", "BEST"]
@@ -153,7 +217,10 @@ func subtitle() -> String:
 	return "ONLINE  /  %s  /  %s" % [Modes.LIST[mode].name, Arena.MAPS[Game.cfg.map].name]
 
 func board() -> Array:
-	return people().map(func(a: Actor) -> Array: return [a.display, _value(a), a.tint, not a.dead])
+	var ps := people()
+	if squads:
+		ps.sort_custom(func(a: Actor, b: Actor) -> bool: return a.team == player.team and b.team != player.team)
+	return ps.map(func(a: Actor) -> Array: return [a.display, _value(a), a.tint, not a.dead])
 
 func _on_settings() -> void:
 	for a: Actor in act.values():
@@ -198,10 +265,13 @@ func _place(a: Actor, at: Vector3, look_at: Vector3) -> Array:
 	var to := look_at - at
 	return [at + Vector3.UP * 0.05, atan2(-to.x, -to.z), a.life + 1]
 
+func _ready_people() -> Array:
+	return people().filter(func(a: Actor) -> bool: return _loaded.has(a.aid))
+
 func _start_places() -> Dictionary:
 	var r := {}
-	if versus:
-		var ps := people()
+	if versus and not squads:
+		var ps := _ready_people()
 		var spots: Array = [arena.spawns[round_i % 2].origin, arena.spawns[1 - round_i % 2].origin] if ps.size() == 2 else _places(ps.size(), [])
 		if ps.size() > 2: spots.shuffle()
 		for i in ps.size():
@@ -210,7 +280,9 @@ func _start_places() -> Dictionary:
 		for side in 2:
 			if side == 1 and mode == Modes.SURVIVAL:
 				break
-			var group: Array = people() if side == 0 else bots
+			var group: Array = _ready_people() if side == 0 else bots
+			if squads:
+				group = _ready_people().filter(func(a: Actor) -> bool: return a.team == side)
 			var base: Vector3 = arena.spawns[(round_i + side) % 2].origin
 			var spots := _places(group.size(), [], base)
 			for i in group.size():
@@ -221,7 +293,9 @@ func _respawn_net(a: Actor, kind := "") -> void:
 	var foes: Array = a.foes.filter(func(f: Actor) -> bool: return not f.dead).map(func(f: Actor) -> Vector3: return f.global_position)
 	var at: Vector3 = _places(1, foes)[0]
 	var friends: Array = people().filter(func(f: Actor) -> bool: return not f.dead and f != a)
-	if mode == Modes.SURVIVAL and a.aid < BOT and not friends.is_empty():
+	if squads:
+		friends = friends.filter(func(f: Actor) -> bool: return f.team == a.team)
+	if (mode == Modes.SURVIVAL or squads) and a.aid < BOT and not friends.is_empty():
 		at = _places(2, [], friends[0].global_position)[1]
 	Net.cast("spawn", [a.aid, _place(a, at, foes[0] if not foes.is_empty() else Vector3.ZERO), kind])
 
@@ -239,6 +313,9 @@ func _put(a: Actor, p: Array) -> void:
 
 func _play() -> void:
 	while round_i < int(Game.args.get("rounds", str(rounds()))):
+		while not _enough():          # the other side is still loading
+			await get_tree().physics_frame
+			_say_waiting()
 		round_i += 1
 		var ri := -1
 		var star := -1
@@ -250,7 +327,7 @@ func _play() -> void:
 			if Game.args.has("rule"):
 				ri = int(Game.args.rule)
 			if versus:
-				star = people().pick_random().aid
+				star = _ready_people().pick_random().aid
 		Net.cast("round", [round_i, ri, star, _start_places()])
 		for n in [3, 2, 1]:
 			if ri >= 0:
@@ -439,8 +516,21 @@ func allowed(peer: int, ev: String, a: Array) -> bool:
 	return a.size() > who and a[who] is int and act.has(a[who]) and owner_of(a[who]) == peer
 
 func on_event(ev: String, a: Array) -> void:
+	if not _started and not Net.host and ev not in ["round", "sync", "waiting"]:
+		return          # still catching up: the host sends the whole picture first
 	match ev:
-		"loaded": _loaded[a[0]] = true
+		"loaded": _on_loaded(a[0])
+		"sync": _on_sync(a)
+		"waiting":
+			hud.announce("GET READY", "WAITING FOR " + a[0], Hud.W, 1.6)
+		"clock":
+			# once a second the host repeats where the game is, so nobody can stay frozen
+			if _started and a[0] == round_i:
+				time_left = a[2]
+				if a[1] and not live:
+					live = true
+					for f: Actor in act.values():
+						f.frozen = false
 		"round": _on_round(a[0], a[1], a[2], a[3])
 		"count":
 			if rule.has("name"):
@@ -451,8 +541,11 @@ func on_event(ev: String, a: Array) -> void:
 		"go":
 			time_left = a[0]
 			live = true
+			_age = 0.0
 			for f: Actor in act.values():
 				f.frozen = false
+			if not player.control and _pause == null and not Game.args.has("auto"):
+				_take_controls()
 			hud.announce("FIGHT!", "", Hud.ORG, 0.8)
 			Sfx.play("go", -4.0)
 		"over": _on_over(a[0], a[1], a[2])
@@ -508,6 +601,7 @@ func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 	live = false
 	time_left = ROUND_TIME if mode != Modes.GUN_GAME else 600.0
 	rule = Modes.RULES[ri] if ri >= 0 else {}
+	_ri = ri
 	_star = star
 	for w in get_tree().get_nodes_in_group("barrier"):
 		w.queue_free()
@@ -531,6 +625,52 @@ func _on_round(i: int, ri: int, star: int, places: Dictionary) -> void:
 		player.body.hold(player.cur)
 	for p: Pickup in arena.pickups:
 		p.reset()
+	_update_score()
+
+## A computer finished loading. If the game already runs, it gets the whole picture and joins as soon as it is fair.
+func _on_loaded(s: int) -> void:
+	var fresh := not _loaded.has(s)
+	_loaded[s] = true
+	if not _started or not act.has(s):
+		return
+	var who := {}
+	for a: Actor in act.values():
+		who[a.aid] = [a.global_position, a.yaw, a.life, a.dead or (a.aid == s and fresh), a.get_meta("kind", "") if a.aid >= BOT and mode == Modes.SURVIVAL else ""]
+	Net.to_peer(Net.peer_of(s), "sync", [round_i, _ri, _star, live, time_left, scores, level, wave, points, kills, who])
+	if not fresh:
+		return
+	_park(act[s])
+	await _wait(1.2)
+	if live and act.has(s) and act[s].dead and (mode in [Modes.GUN_GAME, Modes.SURVIVAL] or _age < 20.0):
+		_respawn_net(act[s])
+
+func _on_sync(a: Array) -> void:
+	if _started:
+		return
+	_started = true
+	round_i = a[0]
+	_ri = a[1]
+	rule = Modes.RULES[_ri] if _ri >= 0 else {}
+	_star = a[2]
+	live = a[3]
+	time_left = a[4]
+	scores = a[5]
+	for id: int in a[6]: level[id] = a[6][id]
+	wave = a[7]
+	points = a[8]
+	kills = a[9]
+	_net_rule()
+	for id: int in a[10]:
+		if not act.has(id):
+			continue
+		var q: Array = a[10][id]
+		var f: Actor = act[id]
+		if q[4] != "": _dress(f, q[4])
+		_put(f, q)
+		f.frozen = not live
+		if q[3]: _park(f)
+	if player.dead:
+		hud.announce("WELCOME", "YOU JOIN IN A MOMENT" if mode in [Modes.GUN_GAME, Modes.SURVIVAL] else "YOU JOIN IN THE NEXT ROUND", Hud.BLUE, 3.0)
 	_update_score()
 
 ## Party rules, for any number of fighters. In a free-for-all one random player is the giant or the tiny one.
@@ -564,14 +704,7 @@ func _on_spawn(id: int, p: Array, kind: String) -> void:
 		return
 	var a: Actor = act[id]
 	if kind != "":
-		var k: Dictionary = KINDS[kind]
-		a.set_meta("kind", kind)
-		a.display = k.name
-		a.max_hp = k.hp
-		a.start_shield = 0.0
-		a.allowed = Modes.ids(k.only)
-		a.inf_ammo = true
-		a.resize(k.size, 1.0)
+		_dress(a, kind)
 		if not Net.host: to_spawn.pop_back()
 	_put(a, p)
 	a.frozen = false
@@ -587,6 +720,16 @@ func _on_spawn(id: int, p: Array, kind: String) -> void:
 	if mode == Modes.GUN_GAME:
 		a.inf_ammo = true
 		_arm(a, level[id])
+
+func _dress(a: Actor, kind: String) -> void:
+	var k: Dictionary = KINDS[kind]
+	a.set_meta("kind", kind)
+	a.display = k.name
+	a.max_hp = k.hp
+	a.start_shield = 0.0
+	a.allowed = Modes.ids(k.only)
+	a.inf_ammo = true
+	a.resize(k.size, 1.0)
 
 func _arm(a: Actor, lv: int) -> void:
 	if a.remote:
@@ -622,7 +765,7 @@ func _on_over(side: int, how: String, sc: Dictionary) -> void:
 	else:
 		Engine.time_scale = 0.35
 		create_tween().set_ignore_time_scale(true).tween_property(Engine, "time_scale", _pace, 0.9).set_delay(0.35)
-	var who: String = "YOUR TEAM" if mine and not versus else ("YOU" if mine else ("THE BOTS" if not versus else (act[side].display if act.has(side) else "NOBODY")))
+	var who: String = "YOUR TEAM" if mine and (squads or not versus) else ("YOU" if mine else ("THE BOTS" if not versus else "THE OTHER TEAM" if squads else (act[side].display if act.has(side) else "NOBODY")))
 	var gg := mode == Modes.GUN_GAME
 	hud.announce("DRAW" if side < 0 else ("%s WIN%s" % [who, "" if who in ["YOU", "THE BOTS"] else "S"] + (" THE ROUND" if not gg else "")), how if gg or how == "TIME UP" else "%d  -  %d" % score, Hud.W if side < 0 else (Hud.BLUE if mine else Hud.RED), 2.8)
 	Sfx.play("beep" if side < 0 else ("win" if mine else "lose"), -8.0)
@@ -938,7 +1081,7 @@ func _physics_process(delta: float) -> void:
 		return
 	for a: Actor in act.values():
 		if a.remote: _move_remote(a)
-	if _tick % 2 == 0:
+	if _tick % (2 if act.size() <= 5 else 3) == 0:
 		_send_state()
 	if _tick % 120 == 0:
 		_send_stats()
@@ -948,8 +1091,13 @@ func _physics_process(delta: float) -> void:
 	if _aim_t <= 0.0:
 		_aim_t = 0.35
 		_pick_targets()
+	_clock_t -= delta
+	if Net.host and _started and _clock_t <= 0.0:
+		_clock_t = 1.0
+		Net.tell("clock", [round_i, live, time_left])
 	if not live:
 		return
+	_age += delta
 	if mode == Modes.SURVIVAL:
 		time_left = 0.0
 		if Net.host: _spawn_wave(delta)
@@ -977,9 +1125,12 @@ func _physics_process(delta: float) -> void:
 
 # --- people leaving, menus, the end ------------------------------------------------------------------------
 
-func _check_left() -> void:
+func _roster_changed() -> void:
 	if not Net.on or not Net.playing:
 		return
+	for s: int in Net.roster:
+		if not act.has(s) and not over:
+			_add_late(s)
 	for a: Actor in people():
 		if Net.roster.has(a.aid) or a == player:
 			continue
@@ -987,7 +1138,8 @@ func _check_left() -> void:
 		_park(a)
 		a.set_meta("left", true)
 		act.erase(a.aid)
-		if versus:
+		_loaded.erase(a.aid)
+		if versus and not squads:
 			scores.erase(a.team)
 		for o: Actor in act.values():
 			o.foes.erase(a)
@@ -995,8 +1147,10 @@ func _check_left() -> void:
 	_update_score()
 	if not Net.host or over:
 		return
-	if versus and people().size() < 2:
-		Net.notice = "EVERYONE ELSE LEFT."
+	var sides := {}
+	for a: Actor in people(): sides[a.team] = true
+	if versus and sides.size() < 2:
+		Net.notice = "THE OTHER TEAM LEFT." if squads and people().size() > 1 else "EVERYONE ELSE LEFT."
 		Net.to_lobby()
 	else:
 		_check_round("")
@@ -1013,6 +1167,21 @@ func _open_pause() -> void:
 func _resume() -> void:
 	super._resume()
 	player.control = not Game.args.has("auto")
+
+func _take_controls() -> void:
+	player.control = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Looking at another window (to send the code, say) stops you, and coming back gives you the controls again.
+func _notification(what: int) -> void:
+	if player == null or over or _pause or Game.args.has("auto") or Game.args.has("nosave"):
+		return
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		player.control = false
+		player.wish = Vector3.ZERO
+		for k in ["want_sprint", "want_crouch", "want_jump", "ads"]: player.set(k, false)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_take_controls()
 
 func _end_screen(side: int) -> void:
 	over = true
@@ -1050,19 +1219,19 @@ func _end_screen(side: int) -> void:
 		add.call("NEW RECORD!" if record else "Your best: wave %d" % Game.cfg.best_wave, 22, Hud.ORG if record else Color(1, 1, 1, 0.6))
 	else:
 		add.call("DRAW" if side < 0 else ("VICTORY" if win else "DEFEAT"), 78, Hud.W if side < 0 else (Hud.BLUE if win else Hud.RED))
-		var who: String = act[side].display + " WINS" if versus and act.has(side) else ("%d  -  %d" % score if not versus else "")
+		var who: String = ("YOUR TEAM WINS" if win else "THE OTHER TEAM WINS") if squads and side >= 0 else act[side].display + " WINS" if versus and act.has(side) else ("%d  -  %d" % score if not versus else "")
 		if who != "": add.call(who, 34, Hud.W)
 	add.call("%s   /   %s" % [Modes.LIST[mode].name.capitalize(), Arena.MAPS[Game.cfg.map].name.capitalize()], 18, Color(1, 1, 1, 0.6), false)
 	var g := GridContainer.new()
 	g.columns = 5
 	g.add_theme_constant_override("h_separation", 22)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var rows: Array = [["", "Kills", "Damage", "Accuracy", "Level" if mode == Modes.GUN_GAME else "Rounds" if versus else "Heads"]]
+	var rows: Array = [["", "Kills", "Damage", "Accuracy", "Level" if mode == Modes.GUN_GAME else "Rounds" if versus and not squads else "Heads"]]
 	var ps := people()
 	ps.sort_custom(func(a: Actor, b: Actor) -> bool: return _value(a) > _value(b))
 	for a: Actor in ps:
 		var s: Dictionary = a.stats
-		rows.append([a.display, s.kills, roundi(s.dmg), "%d%%" % roundi(100.0 * s.hits / maxi(1, s.shots)), _value(a) if mode == Modes.GUN_GAME or versus else s.heads, a.tint])
+		rows.append([a.display, s.kills, roundi(s.dmg), "%d%%" % roundi(100.0 * s.hits / maxi(1, s.shots)), _value(a) if mode == Modes.GUN_GAME or (versus and not squads) else s.heads, a.tint])
 	for r: Array in rows:
 		for i in 5:
 			var l := UI.label(str(r[i]), 20, r[5] if r.size() > 5 and i == 0 else Color(0.75, 0.8, 0.86) if r.size() < 6 else Color.WHITE, r.size() > 5)
@@ -1102,7 +1271,7 @@ func _net_party(side: int) -> void:
 		if a.brain: a.brain.set_physics_process(false)
 		a.resize(1.0)
 		a.max_hp = 100.0
-		var off: Vector3 = [Vector3.ZERO, Vector3(-1.3, 0, 0.6), Vector3(1.2, 0, 0.7), Vector3(-0.3, 0, 1.5), Vector3(1.0, 0, 1.9)][mini(i, 4)]
+		var off: Vector3 = [Vector3.ZERO, Vector3(-1.3, 0, 0.6), Vector3(1.2, 0, 0.7), Vector3(-0.3, 0, 1.5), Vector3(1.0, 0, 1.9), Vector3(-1.6, 0, 2.0), Vector3(2.1, 0, 1.6), Vector3(-2.4, 0, 1.3)][mini(i, 7)]
 		_put(a, [at.origin + at.basis * off, at.basis.get_euler().y, a.life + 1])
 		a.velocity = Vector3.ZERO
 		a.frozen = true

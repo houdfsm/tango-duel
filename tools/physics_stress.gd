@@ -1,5 +1,5 @@
 extends SceneTree
-## Throws hundreds of robot parts and grenades around a map and reports any body that goes invalid.
+## Throws hundreds of grenades around a map and reports any body that goes invalid.
 ## godot --headless --path . -s tools/physics_stress.gd -- --map=1
 func _init() -> void:
 	await process_frame
@@ -13,22 +13,17 @@ func _init() -> void:
 	fx.setup(holder)
 	var a: CharacterBody3D = load("res://scripts/actor.gd").new()
 	holder.add_child(a)
-	var rb: Node3D = load("res://scripts/robot.gd").new(a, Color.RED)
-	holder.add_child(rb)
-	rb.hold(0)
 	await physics_frame
 	await process_frame
 	var bodies: Array = []
 	var bad := 0
 	var made := 0
-	for wave in 22:
-		a.global_position = Vector3(randf_range(-21, 21), randf_range(0.1, 5.0), randf_range(-21, 21))
+	for wave in 30:
+		a.global_position = Vector3(randf_range(-33, 33), randf_range(0.1, 5.0), randf_range(-33, 33))
 		a.reset_physics_interpolation()
 		a.velocity = Vector3(randf_range(-9, 9), randf_range(-5, 7), randf_range(-9, 9))
 		await process_frame
-		rb.visible = true
-		rb.shatter(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized())
-		for i in 6:
+		for i in 8:
 			a.items.grenade = 5
 			a.frozen = false
 			a.yaw = randf() * TAU

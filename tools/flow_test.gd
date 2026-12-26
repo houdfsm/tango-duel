@@ -35,8 +35,8 @@ func _init() -> void:
 	for t in ["CONTROLS", "BACK", "SETTINGS", "BACK", "CREDITS", "BACK"]:
 		ok("menu: " + t, press(t))
 		await wait(0.1)
-	for i in 4:
-		ok("arena %d" % i, press(["SUNSTONE", "NEON", "FROSTLINE", "RUST"][i]))
+	for i in 5:
+		ok("arena %d" % i, press(["SUNSTONE", "NEON", "FROSTLINE", "BLACKGATE", "RUST"][i]))
 		await wait(0.3)
 	for i in 4:
 		ok("mode %d" % i, press(["GUN GAME", "SURVIVAL", "PARTY", "DUEL"][i]) and game.cfg.mode == [1, 2, 3, 0][i])

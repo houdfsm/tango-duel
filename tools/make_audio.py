@@ -143,4 +143,20 @@ loop('dance', np.tanh(norm(m) * 1.7), 0.75)
 # Stadium horn for killstreaks.
 def horn(d): return sum(saw(f, d, 16) for f in (466, 587, 470)) * np.clip(t(d) / 0.01, 0, 1) * np.clip((d - t(d)) / 0.05, 0, 1)
 save('airhorn', mix(1.2, (0, horn(0.12)), (0.16, horn(0.12)), (0.32, horn(0.6))), 0.6, 1.8)
+# War: distant guns and shells over the wind, your own heartbeat, a bullet passing close, a held breath.
+D = 24; x = t(D); N = len(x)
+war = norm(band(noise(D), 60, 420)) * 0.16 * (1 + 0.4 * np.sin(2 * np.pi * x / D * 3))
+def far(at, p, g):
+    i = int(at * SR); idx = (i + np.arange(len(p))) % N; np.add.at(war, idx, norm(p) * g)
+def shell(): return tail(band(noise(2.2), 22, 190) * env(2.2, 0.55, 0.03) + 0.8 * sweep(2.2, 62, 24, 0.2) * env(2.2, 0.6, 0.02), 1.8, 0.6, 25, 260, 0.8)
+for at, g in ((1.6, 0.5), (6.9, 0.28), (8.1, 0.62), (13.4, 0.35), (17.8, 0.55), (18.6, 0.3), (22.3, 0.24)): far(at, shell(), g)
+for at, n, gap, g in ((3.6, 5, 0.1, 0.09), (4.6, 3, 0.1, 0.07), (10.6, 9, 0.075, 0.08), (15.4, 4, 0.13, 0.11), (20.1, 7, 0.09, 0.07)):
+    for k in range(n): far(at + k * gap + rng.uniform(0, 0.012), tail(band(noise(0.16), 120, 900) * env(0.16, 0.03), 0.7, 0.45, 100, 700, 0.3), g)
+loop('amb_war', war, 0.6)
+def thud(f): return sweep(0.26, f * 1.9, f, 0.02) * env(0.26, 0.055, 0.006) + 0.25 * band(noise(0.26), 40, 260) * env(0.26, 0.03, 0.004)
+save('heart', mix(0.6, (0, thud(46)), (0.19, thud(39) * 0.75)), 0.85, 1.6)
+d = 0.22
+save('whiz', band(noise(d), 1500, 7000) * np.exp(-((t(d) - 0.05) / 0.022) ** 2) + 0.7 * sweep(d, 3400, 900, 0.05) * np.exp(-((t(d) - 0.055) / 0.03) ** 2) + mix(d, (0.03, band(noise(0.02), 3000, 12000) * env(0.02, 0.003) * 1.2)), 0.6, 1.3)
+d = 0.7
+save('breath', band(noise(d), 500, 3200) * np.sin(np.pi * np.clip(t(d) / 0.55, 0, 1)) ** 1.5, 0.35)
 print('ok')

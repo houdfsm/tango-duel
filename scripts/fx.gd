@@ -172,6 +172,11 @@ func tracer(from: Vector3, to: Vector3) -> void:
 	var len := from.distance_to(to)
 	if root == null or len < 1.5:
 		return
+	var cm := get_viewport().get_camera_3d()
+	if cm and cm.global_position.distance_to(from) > 5.0:      # that one was close
+		var near := Geometry3D.get_closest_point_to_segment(cm.global_position, from, to)
+		if near.distance_to(cm.global_position) < 2.2 and near.distance_to(to) > 0.5:
+			Sfx.play_at("whiz", near, 2.0)
 	var best: Dictionary = _tracers[0]
 	for t: Dictionary in _tracers:
 		if t.life <= 0.0:

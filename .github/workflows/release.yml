@@ -14,6 +14,8 @@ jobs:
       TPL: 4.8.stable
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the tag matches the version in the game   # the updater compares the two
+        run: grep -qx "config/version=\"${GITHUB_REF_NAME#v}\"" project.godot
       - name: Get Godot and check its checksums
         run: |
           mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
@@ -42,4 +44,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/TangoDuel-Windows.zip --title "Tango Duel ${GITHUB_REF_NAME#v}" --notes "Download **TangoDuel-Windows.zip**, extract the whole folder, and run **TangoDuel.exe**. To play with friends, everyone needs this same version. Windows 10 or 11, 64-bit. Game created by Tango."
+          gh release create "$GITHUB_REF_NAME" build/TangoDuel-Windows.zip --title "Tango Duel ${GITHUB_REF_NAME#v}" --notes "Download **TangoDuel-Windows.zip**, extract the whole folder, and run **TangoDuel.exe**. If you already have version 1.3.0 or newer, just start the game: it updates itself. To play with friends, everyone needs this same version. Windows 10 or 11, 64-bit. Game created by Tango."

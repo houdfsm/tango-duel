@@ -1,6 +1,6 @@
 extends SceneTree
 ## Several copies on one computer play a match by themselves.
-## Host:  godot --headless --path . -s tools/net_test.gd -- --enet=7801 --auto --quit --people=2 --mode=0 --versus=1 --rounds=2
+## Host:  godot --headless --path . -s tools/net_test.gd -- --enet=7801 --auto --quit --people=2 --mode=0 --sides=0 --rounds=2
 ## Guest: the same with --guest
 ## With --code=FILE instead of --enet they meet over the internet, using a real room code.
 var t0 := 0
@@ -11,6 +11,7 @@ func _init() -> void:
 	var args: Dictionary = root.get_node("Game").args
 	var tag := "GUEST" if args.has("guest") else "HOST"
 	t0 = Time.get_ticks_msec()
+	if DisplayServer.get_name() == "headless": Engine.max_fps = 30      # many copies share one computer
 	if args.has("guest"):
 		await create_timer(2.5 + float(args.guest) * 0.4).timeout
 		if args.has("code"):
@@ -25,11 +26,11 @@ func _init() -> void:
 			var w := FileAccess.open(args.code, FileAccess.WRITE)
 			w.store_string("Join me: " + Net.code)
 			w.close()
-		if args.has("versus"): Net.set_room("versus", args.versus == "1")
+		if args.has("sides"): Net.set_room("sides", int(args.sides))
 		while Net.roster.size() < int(args.get("people", "2")) and _s() < 25: await process_frame
 		await create_timer(0.5).timeout
 		Net.start()
-	while Net.game == null and _s() < 50: await process_frame
+	while Net.game == null and _s() < 80: await process_frame
 	if Net.game == null:
 		print(tag, " FAIL no game started: ", Net.notice)
 		quit(1)
@@ -39,6 +40,8 @@ func _init() -> void:
 	var stop := float(args.get("time", "75"))
 	var jumps := 0
 	var worst := 0.0
+	var walked := 0.0
+	var was: Vector3 = g.player.global_position
 	var last := {}
 	var leave_at := float(args.get("leave", "999"))
 	if args.has("lv") and Net.host:      # gun game: start near the end
@@ -61,13 +64,16 @@ func _init() -> void:
 				last[a.aid] = k
 			else:
 				last.erase(a.aid)
+		var step: float = g.player.global_position.distance_to(was)
+		if step < 1.0: walked += step
+		was = g.player.global_position
 		if _s() > leave_at:
 			print(tag, " leaves now")
 			args.erase("auto")
 			Net.leave("BYE")
 			break
 	if is_instance_valid(g):
-		print(tag, " t=%.0f over=%s round=%d wave=%d scores=%s level=%s kills=%s jumps=%d worst=%.2fm" % [_s(), g.over, g.round_i, g.wave, g.scores, g.level, g.people().map(func(a: Node) -> int: return a.stats.kills), jumps, worst])
+		print(tag, " t=%.0f over=%s round=%d wave=%d scores=%s level=%s kills=%s jumps=%d worst=%.2fm me: frozen=%s dead=%s walked=%.0fm" % [_s(), g.over, g.round_i, g.wave, g.scores, g.level, g.people().map(func(a: Node) -> int: return a.stats.kills), jumps, worst, g.player.frozen, g.player.dead, walked])
 	else:
 		print(tag, " match closed: on=", Net.on, " notice=", Net.notice)
 	if args.has("pics"):

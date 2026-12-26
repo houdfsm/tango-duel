@@ -41,5 +41,5 @@ func _physics_process(delta: float) -> void:
 	_blink.visible = fmod(fuse, 0.3 if fuse > 0.8 else 0.12) > 0.06
 	if fuse <= 0.0:
 		if is_instance_valid(thrower) and not thrower.remote:
-			Projectile.explode(global_position + Vector3.UP * 0.1, thrower, 105.0, 6.0, "GRENADE")
+			Projectile.explode(global_position + Vector3.UP * 0.1, thrower, 78.0, 6.0, "GRENADE")
 		queue_free()

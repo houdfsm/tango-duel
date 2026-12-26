@@ -1,7 +1,7 @@
 extends Node3D
 ## One game, in any mode: rounds, respawns, waves, scoring and the end screen.
 
-var ROUND_TIME := float(Game.args.get("rt", "120"))
+var ROUND_TIME := float(Game.args.get("rt", "150"))
 var arena: Arena
 var player: Player
 var bot: Actor               # the (first) opponent
@@ -74,7 +74,7 @@ func _world() -> void:
 	add_child(arena)
 	Fx.setup(self)
 	Sfx.music(true, -20.0)
-	Sfx.ambience("amb_city" if Game.cfg.map in [0, 2] else "amb_wind", -16.0)
+	Sfx.ambience("amb_city" if Game.cfg.map == 2 else "amb_war", -13.0)
 
 func _screen() -> void:
 	ui = CanvasLayer.new()
@@ -89,6 +89,7 @@ func _screen() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _warm_up() -> void:
+	Game.loading = true
 	# Build every weapon now so the first switch never stutters.
 	for i in Weapons.LIST.size():
 		player._show(i)
@@ -108,8 +109,36 @@ func _warm_up() -> void:
 		if b:
 			b.map_rid = get_world_3d().navigation_map
 			b.spots = arena.spots
+	await _rehearse()
+	Game.loading = false
 	if Game.args.has("auto"):
 		print("SPOTS ", arena.spots.size(), " MESHES ", arena.mesh_total, " POLYS ", arena.nav.navigation_mesh.get_polygon_count())
+
+## Shows every effect once behind the loading screen, so the first shot or explosion never makes the game stutter.
+func _rehearse() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var cm := get_viewport().get_camera_3d()
+	if cm == null:
+		return
+	var at := cm.global_transform * Vector3(0, 0, -4.0)
+	var props: Array[Node3D] = [Barrier.new(), Grenade.new()]
+	for n in props:
+		n.process_mode = Node.PROCESS_MODE_DISABLED
+		add_child(n)
+		n.global_position = at
+	for id: String in ["spark", "dust", "blue", "muzzle", "fire", "smoke", "debris"]:
+		Fx.burst(id, at)
+	Fx.flash(at, Color.WHITE, 1.0, 5.0)
+	Fx.tracer(at, at + Vector3(0, 0, 3))
+	Fx.mark(at, Vector3.UP, Fx._hole, 0.1)
+	Fx.mark(at, Vector3.UP, Fx._scorch, 1.0)
+	hud.rehearse(true)
+	for i in 8:
+		await get_tree().process_frame
+	hud.rehearse(false)
+	for n in props:
+		n.queue_free()
 
 ## Names over the two scores, and the line in the corner.
 func labels() -> Array:
@@ -327,10 +356,10 @@ func _respawn(v: Actor) -> void:
 # --- survival --------------------------------------------------------------------
 
 const KINDS := {
-	grunt = {name = "SOLDIER", size = 1.0, hp = 60.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
-	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 35.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
-	giant = {name = "GIANT", size = 1.45, hp = 260.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
-	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 60.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
+	grunt = {name = "SOLDIER", size = 1.0, hp = 42.0, speed = 1.0, only = [], dmg = 0.45, pts = 100},
+	tiny = {name = "TINY SAMURAI", size = 0.55, hp = 24.0, speed = 1.2, only = ["katana"], dmg = 0.35, pts = 150},
+	giant = {name = "GIANT", size = 1.45, hp = 180.0, speed = 0.72, only = ["shotgun", "m14", "mac10"], dmg = 0.7, pts = 400},
+	rocketeer = {name = "ROCKET GUY", size = 1.0, hp = 42.0, speed = 0.85, only = ["rpg7"], dmg = 0.4, pts = 250},
 }
 
 func _play_survival() -> void:
@@ -636,7 +665,7 @@ func _input(e: InputEvent) -> void:
 		show_stats = not show_stats
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud and not over and _pause == null and not Game.args.has("auto") and not Game.args.has("shot") and not Game.args.has("nosave"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not Net.on and hud and not over and _pause == null and not Game.args.has("auto") and not Game.args.has("shot") and not Game.args.has("nosave"):
 		_open_pause()
 
 func _open_pause() -> void:
@@ -692,16 +721,18 @@ func _dynamic_res(delta: float) -> void:
 	if not Game.cfg.dynres:
 		return
 	_dyn_t += delta
-	if _dyn_t < 1.5 or gpu_ms <= 0.01:
+	if _dyn_t < 0.6 or gpu_ms <= 0.01:
 		return
 	_dyn_t = 0.0
 	var vp := get_viewport()
 	var s := vp.scaling_3d_scale
 	var top := Game.base_scale()
-	if gpu_ms > 15.5 and s > Game.min_scale():
-		vp.scaling_3d_scale = maxf(Game.min_scale(), s - 0.08)
-	elif gpu_ms < 11.0 and s < top:
-		vp.scaling_3d_scale = minf(top, s + 0.05)
+	# too slow by itself, or slow because other programs use the graphics card as well
+	var slow := gpu_ms > 14.0 or (gpu_ms > 8.0 and Engine.get_frames_per_second() < 50.0)
+	if slow and s > Game.min_scale():
+		vp.scaling_3d_scale = maxf(Game.min_scale(), s - 0.06)
+	elif gpu_ms < 9.5 and Engine.get_frames_per_second() >= 57.0 and s < top:
+		vp.scaling_3d_scale = minf(top, s + 0.02)
 
 ## Test hook: --look freezes both fighters face to face and cycles the arsenal.
 func _look() -> void:

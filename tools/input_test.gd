@@ -123,7 +123,7 @@ func _init() -> void:
 	ok("round scored", m.score[0] == 1 and m.history.size() == 1, m.score)
 	while m.round_i < 2 or not m.live:
 		await physics_frame
-	ok("round 2 resets both", not b.dead and b.hp == 100.0 and p.shield == 50.0 and p.items.drink == 2)
+	ok("round 2 resets both", not b.dead and b.hp == 100.0 and p.shield == m.player.start_shield and p.items.drink == 2)
 	ok("rounds per match", game.ROUNDS == 12)
 	print("INPUT TEST fails=", fails)
 	quit(fails)

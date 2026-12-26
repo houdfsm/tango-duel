@@ -17,9 +17,9 @@ const LADDER := ["mp5", "mac10", "ak47", "m4a1", "shotgun", "m14", "m700", "rpg7
 const RULES := [
 	{name = "MOON BOOTS", desc = "Gravity went on holiday.", grav = 0.3, jump = 1.1},
 	{name = "BIG HEADS", desc = "Hard to miss. Hard to find a hat.", head = 2.6},
-	{name = "SOMEBODY FED THE BOT", desc = "He is large. He is slow. He is angry.", bot_size = 1.5, bot_hp = 240.0, bot_speed = 0.8},
-	{name = "POCKET SOLDIER", desc = "Where did he go? Look down.", bot_size = 0.5, bot_hp = 55.0, bot_speed = 1.15},
-	{name = "ROCKET RUMBLE", desc = "Rockets only. What could go wrong?", only = ["rpg7"], grav = 0.7, dmg = 0.6},
+	{name = "SOMEBODY FED THE BOT", desc = "He is large. He is slow. He is angry.", bot_size = 1.5, bot_hp = 170.0, bot_speed = 0.8},
+	{name = "POCKET SOLDIER", desc = "Where did he go? Look down.", bot_size = 0.5, bot_hp = 40.0, bot_speed = 1.15},
+	{name = "ROCKET RUMBLE", desc = "Rockets only. What could go wrong?", only = ["rpg7"], grav = 0.7, dmg = 0.85},
 	{name = "SAMURAI SPRINT", desc = "Katanas only, and far too much coffee.", only = ["katana"], speed = 1.25},
 	{name = "SILLY RUN", desc = "Everyone forgot how legs work.", silly = true, speed = 1.1},
 	{name = "TOO MUCH SUGAR", desc = "The whole world runs faster.", time = 1.3},

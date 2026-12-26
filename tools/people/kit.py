@@ -4,6 +4,7 @@ A body is a list of soft shapes around the bones of the skeleton all fighters sh
 painted with procedural materials; a light copy of it goes into the game with the paint baked into textures.
 Space: metres, Z up, the face looks towards -Y, the left arm is at +X. The same as the skeleton files."""
 import base64, json, math, time
+from concurrent.futures import ThreadPoolExecutor
 import bpy, numpy as np, openvdb
 from mathutils import Matrix, Vector
 
@@ -11,6 +12,7 @@ DATA = ""          # folder with the skeleton and avatar files
 B = {}             # bone name without "Bip01 " -> position
 RAW = {}
 T0 = time.time()
+CROP = None         # (low corner, high corner, size of a cell): only this piece of a body is made, finer (see make_arms.py)
 
 
 def log(*a):
@@ -90,6 +92,11 @@ def setup(data):
 	bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+def bone(name, parent, at):
+	"""A bone that only this fighter has: a tail, a peel, a third leg. The game moves it (scripts/loose.gd)."""
+	B[name] = np.array(at, float); RAW["names"].append("Bip01 " + name); RAW.setdefault("own", []).append(["Bip01 " + name, "Bip01 " + parent, [float(at[0]), float(at[2]), -float(at[1])]])
+
+
 # --- shapes -----------------------------------------------------------------------------------------
 def V(*a):
 	return np.array(a, dtype=np.float32)
@@ -120,10 +127,12 @@ class Prim:
 
 def limb(pts, rad):
 	"""A tube through points with a radius at each one."""
-	p = np.array(pts, dtype=np.float32); r = np.array(rad, dtype=np.float32)
+	p = np.array(pts, dtype=np.float32); r = np.array(rad, dtype=np.float32); A, D = p[:-1], p[1:] - p[:-1]; L2 = np.maximum((D * D).sum(1), 1e-12)
 	def f(q):
-		out = None
-		for i in range(len(p) - 1):
+		out = None; pick = range(len(p) - 1)
+		if q.ndim == 4 and len(p) > 4:          # a block of space: only the pieces close to it matter
+			a, c = q[0, 0, 0], q[-1, -1, -1]; m = (a + c) * 0.5; half = float(norm(c - a)) * 0.5; t = np.clip(((m - A) * D).sum(1) / L2, 0, 1); d = norm(m - A - t[:, None] * D) - (r[:-1] + (r[1:] - r[:-1]) * t); pick = np.nonzero(d <= d.min() + 2.6 * half)[0]
+		for i in pick:
 			ba = p[i + 1] - p[i]
 			pa = q - p[i]
 			t = np.clip(pa @ ba / float(ba @ ba), 0, 1)
@@ -133,7 +142,7 @@ def limb(pts, rad):
 	return Prim(f, (p - r[:, None]).min(0), (p + r[:, None]).max(0))
 
 
-def curve(pts, rad, n=8):
+def curve(pts, rad, n=10):
 	"""limb() through a smooth curve instead of straight pieces."""
 	p = np.array(pts, float); r = np.array(rad, float)
 	P = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]]); R = np.concatenate([[r[0]], r, [r[-1]]])
@@ -178,13 +187,22 @@ def ring(c, big, small, R=None):
 
 def lathe(c, prof, R=None):
 	"""A body of revolution around the local Z axis: prof = [(radius, z), ...] as a closed outline from axis to axis."""
-	c = np.array(c, dtype=np.float32); m = np.eye(3, dtype=np.float32) if R is None else R; w = np.array(prof, dtype=np.float32)
+	c = np.array(c, dtype=np.float32); m = np.eye(3, dtype=np.float32) if R is None else R; w = np.array(prof, dtype=np.float32); g = table(w)
 	def f(q):
 		l = (q - c) @ m
-		x = np.stack([np.sqrt(l[..., 0] ** 2 + l[..., 1] ** 2), l[..., 2]], -1)
-		return poly(x, w)
+		return g(np.sqrt(l[..., 0] ** 2 + l[..., 1] ** 2), l[..., 2])
 	rr = w[:, 0].max(); e = np.abs(m) @ np.array([rr, rr, np.abs(w[:, 1]).max()])
 	return Prim(f, c - e, c + e)
+
+
+def table(w, step=0.001, room=0.13):
+	"""poly() for a whole neighbourhood, looked up instead of computed: f(radius, z)."""
+	z0 = float(w[:, 1].min()) - room; nr, nz = int((w[:, 0].max() + room) / step) + 2, int((w[:, 1].max() + room - z0) / step) + 2
+	T = poly(np.stack(np.meshgrid(np.arange(nr) * step, z0 + np.arange(nz) * step, indexing="ij"), -1).astype(np.float32), w).astype(np.float32)
+	def f(a, z):
+		x = np.clip(a / step, 0, nr - 1.001); y = np.clip((z - z0) / step, 0, nz - 1.001); i = x.astype(np.int32); j = y.astype(np.int32); u = (x - i).astype(np.float32); v = (y - j).astype(np.float32)
+		return (T[i, j] * (1 - u) + T[i + 1, j] * u) * (1 - v) + (T[i, j + 1] * (1 - u) + T[i + 1, j + 1] * u) * v
+	return f
 
 
 def poly(x, w):
@@ -244,33 +262,55 @@ class Body:
 
 	def field(s, q, lo=None, hi=None):
 		"""Distance at any points; tags -> distance to that part alone."""
-		d = None; parts = {}
+		parts = {}; todo = [(p, tag) for p, tag, k, op, base in s.items if op == "+"]; n = 30000
+		with ThreadPoolExecutor(8) as pool:
+			got = list(pool.map(lambda j: todo[j[0]][0].f(q[j[1]:j[1] + n]), [(i, a) for i in range(len(todo)) for a in range(0, len(q), n)]))
+		m = len(range(0, len(q), n))
+		for i, (p, tag) in enumerate(todo):
+			e = np.concatenate(got[i * m:i * m + m]) if m else np.zeros(0, np.float32); parts[tag] = np.minimum(parts[tag], e) if tag in parts else e
+		return parts
+
+	def at(s, q):
+		"""Distance to the finished surface (so far) at any points."""
+		D = np.full(q.shape[:-1], 0.06, np.float32)
 		for p, tag, k, op, base in s.items:
 			e = p.f(q)
-			if op == "+":
-				parts[tag] = np.minimum(parts[tag], e) if tag in parts else e
-		return parts
+			if op == "~": D = D + e * ((q >= p.lo) & (q <= p.hi)).all(-1)
+			elif op == "+": D = smin(D, e, k) if base is None else np.minimum(D, smin(base.f(q), e, k))
+			elif op == "-": D = smax(D, -e, k)
+			else: D = smax(D, e, k)
+		return D
+
+	def skin(s, x, z, out=0.0, far=-0.34):
+		"""The point of the surface (so far) that is seen first from the front at (x, z), moved out by some metres."""
+		y = np.arange(far, 0.05, 0.004, dtype=np.float32); q = np.stack([np.full_like(y, x), y, np.full_like(y, z)], -1); d = s.at(q); i = int(np.argmax(d < 0))
+		if d[i] >= 0: return np.array([x, 0.0, z])
+		return np.array([x, float(y[i - 1] + (y[i] - y[i - 1]) * d[i - 1] / (d[i - 1] - d[i])) - out, z]) if i else np.array([x, far, z])
 
 	def mesh(s, h=0.003):
 		lo = np.min([p.lo for p, *_ in s.items if _[2] == "+"], 0) - 0.02; hi = np.max([p.hi for p, *_ in s.items if _[2] == "+"], 0) + 0.02
+		if CROP: lo, hi, h = np.array(CROP[0]), np.array(CROP[1]), CROP[2]
 		n = np.ceil((hi - lo) / h).astype(int) + 1
 		D = np.full(n, 0.06, np.float32); store = {}
 		ax = [(lo[i] + np.arange(n[i]) * h).astype(np.float32) for i in range(3)]
-		for p, tag, k, op, base in s.items:
-			m = max(k * 1.5, 4 * h) + (0.012 if op == "~" else 0)
-			a = np.maximum(0, np.floor((p.lo - m - lo) / h).astype(int)); b = np.minimum(n, np.ceil((p.hi + m - lo) / h).astype(int) + 1)
-			if (b <= a).any(): continue
-			sl = tuple(slice(a[i], b[i]) for i in range(3))
-			q = np.stack(np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij"), -1)
-			if op == "~":          # changes the whole surface: distance += f(points)
-				D[sl] += p.f(q); continue
+		log("shapes ready", len(s.items))
+		def work(job):
+			p, k, op, base, sl = job; q = np.stack(np.meshgrid(ax[0][sl[0]], ax[1][sl[1]], ax[2][sl[2]], indexing="ij"), -1)
+			if op == "~": D[sl] += p.f(q); return          # changes the whole surface: distance += f(points)
 			e = p.f(q)
 			if op == "+":
-				if base is not None:     # melts only into one part, not into its neighbours
-					bs = base.f(q); D[sl] = np.minimum(D[sl], smin(bs, e, k))
+				if base is not None: D[sl] = np.minimum(D[sl], smin(base.f(q), e, k))     # melts only into one part, not into its neighbours
 				else: D[sl] = smin(D[sl], e, k)
 			elif op == "-": D[sl] = smax(D[sl], -e, k)
 			elif op == "&": D[sl] = smax(D[sl], e, k)
+		N = 26
+		with ThreadPoolExecutor(8) as pool:
+			for p, tag, k, op, base in s.items:
+				m = max(k * 1.5, 4 * h) + (0.012 if op == "~" else 0)
+				a = np.maximum(0, np.floor((p.lo - m - lo) / h).astype(int)); b = np.minimum(n, np.ceil((p.hi + m - lo) / h).astype(int) + 1)
+				if (b <= a).any(): continue
+				list(pool.map(work, [(p, k, op, base, (slice(i, min(i + N, b[0])), slice(j, min(j + N, b[1])), slice(l, min(l + N, b[2])))) for i in range(a[0], b[0], N) for j in range(a[1], b[1], N) for l in range(a[2], b[2], N)]))
+		if CROP: D = np.where(np.isfinite(D), D, 0.06)
 		g = openvdb.FloatGrid(0.06); g.copyFromArray(np.clip(D, -0.06, 0.06), tolerance=0.0)
 		pts, quads = g.convertToQuads(isovalue=0.0)
 		pts = pts * h + lo
@@ -500,7 +540,7 @@ for _s in "LR":
 	CHAINS["foot" + _s] = [_s + " Calf", _s + " Foot", _s + " Toe0"]
 	for _i in range(5):
 		CHAINS["finger%s%d" % (_s, _i)] = [_s + " Hand"] + ["%s Finger%d%s" % (_s, _i, j) for j in ("", "1", "2")]
-SOFT = {"Finger": 0.007, "Hand": 0.022, "Forearm": 0.04, "UpperArm": 0.045, "Thigh": 0.07, "Calf": 0.055, "Foot": 0.03, "Toe0": 0.022, "Spine": 0.06, "Neck": 0.03, "Head": 0.03}
+SOFT = {"XTail": 0.05, "XLeg": 0.035, "XPeel": 0.03, "Finger": 0.007, "Hand": 0.022, "Forearm": 0.04, "UpperArm": 0.045, "Thigh": 0.07, "Calf": 0.055, "Foot": 0.03, "Toe0": 0.022, "Spine": 0.06, "Neck": 0.03, "Head": 0.03}
 
 
 def chain(names, q, end=None):
@@ -593,8 +633,8 @@ def islands(o, u, li):
 	return np.unique(par[idc], return_inverse=True)[1].ravel()
 
 
-def bake(pairs, size, out, ao=8, reach=0.02):
-	"""pairs = [(light object, fine object or None)]. Writes out_c.png, out_n.png, out_orm.png."""
+def bake(pairs, size, out, ao=8, reach=0.02, cage=None):
+	"""pairs = [(light object, fine object or None)]. Writes out_c.png, out_n.png, out_orm.png. cage: how far outside the rays start at every point, instead of reach everywhere."""
 	sc = bpy.context.scene; sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.use_denoising = False
 	sc.view_settings.view_transform = "Standard"; bk = sc.render.bake; bk.margin = max(6, size // 200); bk.margin_type = "EXTEND"
 	for how, kind, spp in (("color", "EMIT", 3), ("orm", "EMIT", ao), ("normal", "NORMAL", 3)):
@@ -613,7 +653,11 @@ def bake(pairs, size, out, ao=8, reach=0.02):
 				high.hide_render = False; high.select_set(True)
 			for k in ("visible_diffuse", "visible_glossy", "visible_shadow", "visible_transmission"): setattr(low, k, high is None)      # must not shade the fine one it sits in
 			low.hide_render = False; low.select_set(True); bpy.context.view_layer.objects.active = low
-			bpy.ops.object.bake(type=kind, use_selected_to_active=high is not None, cage_extrusion=reach, max_ray_distance=reach * 2.2, use_clear=False, margin=bk.margin, normal_space="TANGENT")
+			more = {}
+			if cage and high is not None:
+				c = low.copy(); c.data = low.data.copy(); c.name = "cage"; sc.collection.objects.link(c); c.select_set(False); q = verts(low); nr = np.empty(len(q) * 3, np.float32); low.data.vertices.foreach_get("normal", nr); c.data.vertices.foreach_set("co", (q + nr.reshape(-1, 3) * cage(low, q)[:, None]).astype(np.float32).ravel()); c.data.update(); more = dict(use_cage=True, cage_object=c.name)
+			bpy.ops.object.bake(type=kind, use_selected_to_active=high is not None, cage_extrusion=reach, max_ray_distance=reach * 2.2, use_clear=False, margin=bk.margin, normal_space="TANGENT", **more)
+			if more: bpy.data.objects.remove(c)
 		im.filepath_raw = out + {"color": "_c.png", "orm": "_orm.png", "normal": "_n.png"}[how]; im.file_format = "PNG"; im.save()
 		log("baked", how)
 	for p in Paint.made: p.mode("look")
@@ -622,12 +666,19 @@ def bake(pairs, size, out, ao=8, reach=0.02):
 
 def outward(v, f):
 	"""Faces turned so that they all look out of the body: a game draws only that side."""
+	if CROP: return np.asarray(f)[:, ::-1] if _inside(v, f) else np.asarray(f)
 	q = np.asarray(v, np.float64); q = q - q.mean(0); f = np.asarray(f)
 	vol = sum(np.einsum("ij,ij->i", q[f[:, 0]], np.cross(q[f[:, i]], q[f[:, i + 1]])).sum() for i in range(1, f.shape[1] - 1))
 	return f if vol > 0 else f[:, ::-1]
 
 
-def export(path, parts):
+def _inside(v, f):
+	"""Do the faces of an open piece look inwards? Its middle line is inside."""
+	q = np.asarray(v, np.float64); f = np.asarray(f); n = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]]); c = q[f].mean(1); H, F = B["L Hand"], B["L Forearm"]; d = H - F; t = np.clip((c - F) @ d / (d @ d), 0, 1); k = (t > 0.1) & (t < 0.9)
+	return np.einsum("ij,ij->i", n[k], (c - F - t[:, None] * d)[k]).sum() < 0
+
+
+def export(path, parts, both=False):
 	"""parts = [(surface name, object, (bone indices, weights))]"""
 	out = []
 	for name, o, (bi, bw) in parts:
@@ -639,9 +690,12 @@ def export(path, parts):
 		key = np.concatenate([vi[li][:, None], np.round(uv[li] * 8192), np.round(nr[li] * 64)], 1)
 		_, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); l = li[first]
 		uvg = uv[l].copy(); uvg[:, 1] = 1 - uvg[:, 1]
+		if both and name.endswith("+"):          # the other arm is the same one in a mirror
+			names = RAW["names"]; other = np.array([names.index(n.replace("Bip01 L ", "Bip01 R ")) if n.startswith("Bip01 L ") else i for i, n in enumerate(names)], np.int32); f = np.array([-1, 1, 1], np.float32)
+			out.append(dict(name=name[:-1], v=b64(v[vi[l]] * f, "<f4"), n=b64(nr[l] * f, "<f4"), uv=b64(uvg, "<f4"), ix=b64(inv.reshape(-1, 3), "<i4"), b=b64(other[bi[vi[l]]], "<i4"), w=b64(bw[vi[l]], "<f4"), nv=len(l))); name = name[:-1]
 		out.append(dict(name=name, v=b64(v[vi[l]], "<f4"), n=b64(nr[l], "<f4"), uv=b64(uvg, "<f4"), ix=b64(inv.reshape(-1, 3)[:, ::-1], "<i4"), b=b64(bi[vi[l]], "<i4"), w=b64(bw[vi[l]], "<f4"), nv=len(l)))
 		log("export", name, len(l), "vertices", n // 3, "triangles")
-	json.dump(dict(surf=out), open(path, "w"))
+	json.dump(dict(surf=out, bones=RAW.get("own", [])), open(path, "w"))
 
 
 def look(out, views=((0, 0), (40, 0), (180, 0)), size=(420, 760), at=(0, 0, 0.93), wide=2.05, spp=10, hide=()):

@@ -1,4 +1,5 @@
 """The team with the jawlines: MARLO, EL CHICO, CLAVICLE and MEWTIFUL. Library people with a sharper face, more shoulder and their own things."""
+import json
 import numpy as np
 from kit import *
 from mathutils import Vector
@@ -7,9 +8,9 @@ import kit
 from parts import *
 
 WHO = {
-	"marlo": dict(src="Male_Adult_17", jaw=1.0, bulk=0.35, gear=["headphones", "watch"], sleeve=0.053),
+	"marlo": dict(src="Male_Adult_01", jaw=1.15, bulk=1.0, slim=1.0, gear=["curls"], sleeve=0.038),
 	"elchico": dict(src="Business_Male_06", jaw=1.15, bulk=0.30, gear=["glasses", "chain", "watch"], sleeve=0.045),
-	"clavicle": dict(src="Sports_Male_04", jaw=1.0, bulk=1.0, gear=["band", "buds"], sleeve=0.038),
+	"clavicle": dict(src="Male_Adult_03", head="Male_Adult_11", jaw=1.2, bulk=0.55, slim=0.8, gear=["studs", "watch"], metal="silver", sleeve=0.045),
 	"mewtiful": dict(src="Business_Male_05", jaw=1.2, bulk=0.25, gear=["glasses", "chain2", "crown", "watch"], sleeve=0.054),
 }
 
@@ -40,18 +41,51 @@ def stronger(v, n, k):
 	return v + n * (a * k)[:, None]
 
 
+def slimmer(v, k):
+	"""No belly: the waist goes in, front and sides."""
+	z = v[:, 2]; t = np.clip((z - 0.86) / 0.16, 0, 1) * np.clip((1.36 - z) / 0.16, 0, 1); t = t * t * (3 - 2 * t) * (np.abs(v[:, 0]) < 0.24); o = v.copy()
+	o[:, 0] *= 1 - 0.090 * k * t; o[:, 1] = np.where(v[:, 1] < 0, v[:, 1] * (1 - 0.17 * k * t), v[:, 1] * (1 - 0.05 * k * t)); return o
+
+
+def curls(name, v, n, ix, hair):
+	"""Loose curls that grow from the crown and fall over the forehead. Every one is a flat lock on a lazy spiral."""
+	g = np.random.default_rng(12); h = hair[ix].all(1); f = ix[h]; ar = np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1); k = g.choice(len(f), 9000, p=ar / ar.sum()); a, b = np.sort(g.random((2, 9000)), 0)[:, :, None]
+	p = v[f[k, 0]] * a + v[f[k, 1]] * (b - a) + v[f[k, 2]] * (1 - b); m = n[f[k, 0]] * a + n[f[k, 1]] * (b - a) + n[f[k, 2]] * (1 - b); m /= np.linalg.norm(m, axis=1, keepdims=True); crown = np.array([0.012, 0.030, 1.812]); got = []
+	for i in range(len(p)):
+		q = p[i]; gap = 0.0150 if q[1] < -0.055 and q[2] > 1.72 else (0.0170 if q[2] > 1.74 else 0.0185)
+		if q[2] > 1.612 and all(((q - p[j]) ** 2).sum() > gap * gap for j in got): got.append(i)
+	vs, fs, ns, uvs = [], [], [], []; R1, S1 = 8, 4
+	for i in got:
+		q, u = p[i], m[i]; front = np.clip((-q[1] - 0.045) / 0.04, 0, 1) * (q[2] > 1.715); top = np.clip((q[2] - 1.72) / 0.05, 0, 1); d = (q - crown) * [1, 1, 0.6] + [0, -0.030 * top, 0]; d = d / (np.linalg.norm(d) + 1e-6) + np.array([0, 0, -0.75]) + g.normal(0, 0.22, 3); d -= u * (d @ u); d /= np.linalg.norm(d); s = np.cross(d, u)
+		L = (0.044 if front > 0.4 else 0.038 if top > 0.3 else 0.032) * g.uniform(0.80, 1.20); r0 = (0.0105 if top > 0.3 else 0.0080) * g.uniform(0.80, 1.20); T = g.uniform(0.95, 1.45); ph = g.uniform(0, 6.283); hand = g.choice([-1, 1]); w0 = (0.0098 if top > 0.3 else 0.0088) * g.uniform(0.80, 1.2); lift = (0.0150 if top > 0.3 else 0.0085) * g.uniform(0.7, 1.2); fall = 0.022 * front + 0.006
+		t = np.linspace(0, 1, R1); c = q + d * (L * t)[:, None] + u * (lift * np.sin(np.minimum(t * 1.25, 1) * 1.9) - 0.002)[:, None] + np.array([0, 0, -1.0]) * (fall * t * t)[:, None] + np.array([0, -1.0, 0]) * (0.010 * front * np.sin(t * 2.6))[:, None]
+		rr = r0 * np.clip(t * 3.5, 0, 1) * (1 - 0.35 * t); line = c + u * (rr * np.cos(ph + hand * 6.283 * T * t))[:, None] + s * (rr * np.sin(ph + hand * 6.283 * T * t))[:, None]
+		low = np.minimum(line[:, 2] - 1.7130, 0) * (line[:, 1] < -0.085); line[:, 2] -= low          # the eyes stay free
+		width = w0 * np.clip(0.45 + t * 2.0, 0, 1) * np.clip((1.02 - t) * 2.2, 0.06, 1) ** 0.8; tan = np.gradient(line, axis=0); tan /= np.linalg.norm(tan, axis=1, keepdims=True); base = len(vs) and sum(len(x) for x in vs)
+		out = line - (q - u * 0.010); out -= tan * (out * tan).sum(1, keepdims=True); out /= np.linalg.norm(out, axis=1, keepdims=True); side = np.cross(tan, out); ring, rn, ru = [], [], []
+		for j in range(S1 + 1): e = 6.283 * j / S1; ring.append(line + side * (width * math.cos(e))[:, None] + out * (width * 0.42 * math.sin(e))[:, None]); nn = side * math.cos(e) * 0.75 + out * math.sin(e) * 1.1 + u * 0.75; rn.append(nn / np.linalg.norm(nn, axis=1, keepdims=True)); ru.append(np.stack([np.full(R1, j / S1 * 0.5 + (i * 0.377) % 1.0), 1 - t], 1))
+		vs.append(np.stack(ring, 1).reshape(-1, 3)); ns.append(np.stack(rn, 1).reshape(-1, 3)); uvs.append(np.stack(ru, 1).reshape(-1, 2)); I = np.arange(R1 - 1)[:, None] * (S1 + 1) + np.arange(S1); I = I.ravel() + base; fs.append(np.stack([I, I + S1 + 1, I + S1 + 2, I + 1], 1))
+	mat = bpy.data.materials.new("hair"); mat.use_nodes = True; o = obj("curls", np.concatenate(vs), np.concatenate(fs), mat, np.concatenate(uvs)); o.data.normals_split_custom_set_from_vertices(np.concatenate(ns).tolist()); print("curls", len(got), "triangles", len(o.data.polygons) * 2); return o
+
+
 def build(name):
-	w = WHO[name]; d = avatar(w["src"]); parts = []; skin = {}
-	for s in d["surf"]:
+	w = WHO[name]; d = avatar(w["src"]); e = avatar(w.get("head", w["src"])); parts = []; skin = {}; gear = []
+	for d, s in [(d, s) for s in d["surf"] if "_body" in s["name"]] + [(e, s) for s in e["surf"] if "_head" in s["name"]]:
 		part = s["name"].split("_")[1]
-		if part == "opacity": continue
 		v = stronger(s["v"], s["n"], w["bulk"] * (1.0 if part == "body" else 0.8))
+		if part == "body" and "slim" in w: v = slimmer(v, w["slim"])
 		if part == "head": v = sharper(v, w["jaw"])
+		if part == "head" and "curls" in w["gear"]:
+			# the long hair of the library person shrinks to the skull, the curls grow out of it
+			hair = np.array(json.load(open("%s/%s_scalp.json" % (kit.DATA, name))), bool); k = hair.astype(float); key = np.round(s["v"] * 5000).astype(int); _, same = np.unique(key, axis=0, return_inverse=True); same = same.ravel(); cnt = np.bincount(same)
+			for _ in range(3): q = np.zeros(len(v)); c = np.zeros(len(v)); [(np.add.at(q, s["ix"][:, i], k[s["ix"][:, j]]), np.add.at(c, s["ix"][:, i], 1.0)) for i in range(3) for j in range(3)]; k = q / np.maximum(c, 1); k = (np.bincount(same, k) / cnt)[same]
+			v = v - s["n"] * (k * np.interp(v[:, 2], [1.60, 1.70, 1.78], [0.0125, 0.0105, 0.0070]))[:, None]
 		uv = s["uv"].copy(); uv[:, 1] = 1 - uv[:, 1]; m = bpy.data.materials.new(part); m.use_nodes = True
-		o = obj(part, v, s["ix"], m, uv); apply(o, "WELD", merge_threshold=1e-6) if False else None
+		o = obj(part, v, s["ix"], m, uv)
 		# the library's own normals keep the seams of the clothes invisible
 		n = smooth(v, s["ix"], s["v"], s["n"]); o.data.normals_split_custom_set_from_vertices(n.tolist())
 		bi, bw = place(d, s["b"], s["w"]); parts.append((part, o, (bi, bw))); skin[part] = (v, n, s["ix"])
+		if part == "head" and "curls" in w["gear"]: o = curls(name, v, n, s["ix"], hair); parts.append(("hair", o, fixed(len(o.data.vertices), "Head")))
 	gear = things(w, skin)
 	return parts, gear
 
@@ -67,7 +101,7 @@ def smooth(v, ix, old_v, old_n):
 
 def things(w, skin):
 	"""Accessories: list of (object, weights)."""
-	gold = Paint("gold", lambda p: (p.mix(p.noise(60, 3), "c8922e", "f1c95c"), p.mixf(p.noise(90, 3), 0.18, 0.34), 1.0, None))
+	gold = Paint("silver", lambda p: (p.mix(p.noise(60, 3), "8d9299", "d3d7dd"), p.mixf(p.noise(90, 3), 0.16, 0.30), 1.0, None)) if w.get("metal") == "silver" else Paint("gold", lambda p: (p.mix(p.noise(60, 3), "c8922e", "f1c95c"), p.mixf(p.noise(90, 3), 0.18, 0.34), 1.0, None))
 	black = Paint("black", lambda p: (p.mix(p.noise(80, 3), "0b0b0d", "1b1b1f"), 0.32, 0.0, None)); soft = Paint("soft", lambda p: (p.mix(p.noise(120, 3), "141416", "27272b"), 0.85, 0.0, p.mul(p.noise(300, 2), 0.0004)))
 	glass = Paint("glass", lambda p: (p.mix(p.step(p.axis(2), 1.670, 1.715), "2b2118", "060608"), 0.05, 0.35, None)); out = []
 	white = Paint("white", lambda p: (p.mix(p.noise(60, 2), "e4e6ea", "fbfcff"), 0.28, 0.0, None)); lit = Paint("lit", lambda p: ("36e4ff", 0.4, 0.0, None)); knit = Paint("knit", lambda p: (p.mix(p.math("GREATER_THAN", p.math("SINE", p.mul(p.axis(2), 2400)), 0.0), "b3161c", "8d1015"), 0.9, 0.0, None))
@@ -141,6 +175,9 @@ def things(w, skin):
 			out.append((obj("sweatband", np.array(vs), fs, knit.m), "Head"))
 			for s in "LR":
 				F, H = B[s + " Forearm"], B[s + " Hand"]; a = (H - F) / np.linalg.norm(H - F); out.append((revolve("wrist" + s, [(0.0310, -0.034), (0.0355, -0.030), (0.0350, 0.022), (0.0305, 0.026)], H - a * 0.030, aim(a), 20, knit.m, 1.0, 0.90), s + " Forearm"))
+		if g == "studs":      # a little stone in each ear
+			for m in (1, -1):
+				e = np.array([m * ((surf(np.array([0, -0.014, 1.6440]), (m, 0, 0), 0.03, 0.12, ("head",)) or 0.078) - 0.0002), -0.014, 1.6440]); R = aim((m, -0.45, 0.0)); out.append((join("stud", [revolve("seat", [(0.0030, -0.001), (0.0034, 0.0008), (0.0026, 0.0014)], e, R, 10, gold.m), revolve("stone", [(0.0026, 0.0010), (0.0024, 0.0022), (0.0014, 0.0028), (0, 0.0028)], e, R, 8, white.m)]), "Head"))
 		if g == "buds":
 			for m in (1, -1): e = np.array([m * 0.0800, -0.002, 1.668]); out.append((join("bud", [revolve("budhead", [(0, -0.006), (0.006, -0.004), (0.0075, 0.001), (0.005, 0.006), (0, 0.007)], e, aim((m, -0.3, 0)), 10, white.m), tube("stem", [e + [m * 0.004, -0.004, 0], e + [m * 0.005, -0.009, -0.024]], [0.0034, 0.0030], 8, white.m)]), "Head"))
 	return out

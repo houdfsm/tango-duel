@@ -9,9 +9,8 @@ for name in names:
 	parts, gear = moggers.build(name); out = a[1] + "/" + name
 	lows = [o for o, _ in gear]
 	if "--quick" not in a:
-		kit.unwrap(lows, None, 0.012)
 		for _, o, _ in parts: o.hide_render = True
-		kit.bake([(o, None) for o in lows], 512, out, 16)
+		if lows: kit.unwrap(lows, None, 0.012); kit.bake([(o, None) for o in lows], 512, out, 16)
 		kit.export(out + ".json", parts + [("gear", o, kit.fixed(len(o.data.vertices), b)) for o, b in gear])
 	for part, o, _ in parts:
 		t = o.data.materials[0].node_tree; x = t.nodes.new("ShaderNodeTexImage"); f = a[0] + "/%s_%s_c.png" % (name, part); x.image = bpy.data.images.load(f) if os.path.exists(f) else None

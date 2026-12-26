@@ -180,7 +180,7 @@ func _dance_off(delta: float, dist: float) -> bool:
 				me.wish = Vector3.ZERO
 				me.velocity = Vector3.ZERO
 				me.cancel_use()
-				me.dance(randi() % 5)
+				me.dance(foe.dancing if foe.dancing == Fighter.MEW else Fighter.show_off(me))      # who mews gets mewed at
 				dance_t = randf_range(5.0, 10.0)
 				return true
 	return false

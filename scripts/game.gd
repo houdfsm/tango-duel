@@ -30,7 +30,7 @@ const CONTROLS := [
 	["next", "NEXT WEAPON", -MOUSE_BUTTON_WHEEL_DOWN, JOY_BUTTON_Y], ["prev", "PREVIOUS WEAPON", -MOUSE_BUTTON_WHEEL_UP, NONE], ["last", "LAST WEAPON", KEY_Q, NONE],
 	["medkit", "USE MEDKIT", KEY_H, JOY_BUTTON_DPAD_UP], ["barrier", "PLACE WALL", KEY_E, JOY_BUTTON_RIGHT_SHOULDER], ["grenade", "THROW GRENADE", KEY_G, JOY_BUTTON_LEFT_SHOULDER], ["stun", "THROW PARALYZER", KEY_F, JOY_BUTTON_RIGHT_STICK],
 	["scope", "CHANGE SIGHT", KEY_V, JOY_BUTTON_DPAD_LEFT], ["shop", "WEAPON SHOP", KEY_B, JOY_BUTTON_DPAD_RIGHT], ["map", "BIG MAP", KEY_M, NONE], ["score", "SCOREBOARD", KEY_TAB, JOY_BUTTON_BACK],
-	["dance", "DANCE", KEY_T, JOY_BUTTON_DPAD_DOWN], ["stats", "SHOW STATISTICS", KEY_F3, NONE],
+	["dance", "EMOTES (HOLD)", KEY_T, JOY_BUTTON_DPAD_DOWN], ["stats", "SHOW STATISTICS", KEY_F3, NONE],
 	["w1", "WEAPON 1", KEY_1, NONE], ["w2", "WEAPON 2", KEY_2, NONE], ["w3", "WEAPON 3", KEY_3, NONE], ["w4", "WEAPON 4", KEY_4, NONE], ["w5", "WEAPON 5", KEY_5, NONE],
 	["w6", "WEAPON 6", KEY_6, NONE], ["w7", "WEAPON 7", KEY_7, NONE], ["w8", "WEAPON 8", KEY_8, NONE], ["w9", "WEAPON 9", KEY_9, NONE], ["w10", "WEAPON 10", KEY_0, NONE],
 ]
@@ -169,9 +169,21 @@ func apply_window() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_size(Vector2i(int(args.get("w", "1280")), int(args.get("h", "720"))))
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		if args.has("ghost"):      # test windows stay out of the way
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+			DisplayServer.window_set_position(Vector2i(-6000, 0))
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if cfg.fullscreen else DisplayServer.WINDOW_MODE_MAXIMIZED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ADAPTIVE if cfg.vsync else DisplayServer.VSYNC_DISABLED)
+
+## The mouse belongs to the game while you play, and to you in every menu.
+func grab(on: bool) -> void:
+	_wants = on
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on and not args.has("ghost") else Input.MOUSE_MODE_VISIBLE
+var _wants := false
+
+func grabbed() -> bool:
+	return _wants if args.has("ghost") else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 ## The FOV setting is horizontal (at 16:9), as in most shooters; the camera wants vertical.
 func vfov() -> float:
@@ -270,7 +282,7 @@ func key_label(action: String) -> String:
 func _input(e: InputEvent) -> void:
 	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > 0.5:
 		pad = true
-		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and e.is_pressed():
+		if not grabbed() and e.is_pressed():
 			_focus()
 	elif e is InputEventKey or e is InputEventMouseButton or e is InputEventMouseMotion and e.relative.length() > 3.0:
 		pad = false

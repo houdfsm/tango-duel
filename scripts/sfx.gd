@@ -9,6 +9,8 @@ var _i2 := 0
 var _music: AudioStreamPlayer
 var _amb: AudioStreamPlayer
 var _dance: AudioStreamPlayer
+var _track := ""               # what the dancers hear now
+var _mine: AudioStream         # your own song for the mewing emote
 var _music_db := -6.0
 var _step_i := 0
 var _shot_i := 0
@@ -16,7 +18,7 @@ var _shot_i := 0
 const GUNS := ["ak47", "m4a1", "mp5", "mac10", "shotgun", "m700", "m14", "m1911", "deagle"]
 const NAMES := ["rpg7_0", "explosion0", "explosion1", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
 	"slide0", "slide1", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
-	"shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath", "zap", "shock"]
+	"shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn", "amb_war", "heart", "whiz", "breath", "zap", "shock", "mewing"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +52,7 @@ func _ready() -> void:
 	_music = _looper("music", "Music")
 	_amb = _looper("amb_wind", "SFX")
 	_dance = _looper("dance", "SFX")
+	_mine = own("mewing")
 	Game.settings_changed.connect(volumes)
 	volumes()
 
@@ -88,17 +91,40 @@ func music(on: bool, db := -6.0) -> void:
 	elif not on:
 		_music.stop()
 
-## The dance track takes over from the score while anybody is dancing.
-func dance(on: bool) -> void:
-	if on == _dance.playing:
-		return
-	if on:
-		_dance.volume_db = -11.0
-		_dance.play()
-		_music.volume_db = -60.0
-	else:
-		_dance.stop()
-		_music.volume_db = _music_db
+## The music of the emotes takes over from the score while anybody close to you is dancing: "dance", "mewing", or "" for nobody.
+## Mewing starts from the beginning with every new emote, because the hands move in time with it (see scripts/mew.gd).
+func dance(n: String, own_one := false, far := 0.0) -> void:
+	var key := n + ("!" if own_one else "")
+	if key != _track:
+		if n == "": _dance.stop()
+		elif n == "mewing" or _dance.stream != lib[n] or not _dance.playing:
+			_dance.stream = _mine if n == "mewing" and _mine else _loop(n)
+			_dance.play()
+		_track = key
+		if n == "": _music.volume_db = _music_db
+	if n != "":
+		var k := smoothstep(8.0, 55.0, far)
+		_dance.volume_db = (-14.0 if n == "mewing" else -11.0) - 26.0 * k
+		_music.volume_db = lerpf(-60.0, _music_db, smoothstep(0.55, 1.0, k))
+
+## A song of your own instead of the one in the game: put a file with this name (mp3, ogg or wav) next to the game.
+## Nobody else hears it, and updates leave it alone.
+static func own(n: String) -> AudioStream:
+	for dir: String in [OS.get_executable_path().get_base_dir(), OS.get_user_data_dir()]:
+		for e: String in ["mp3", "ogg", "wav"]:
+			var f := dir.path_join(n + "." + e)
+			if not FileAccess.file_exists(f): continue
+			if e == "wav":
+				var w := AudioStreamWAV.load_from_file(f)
+				if w == null: continue
+				w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				w.loop_end = int(w.get_length() * w.mix_rate)
+				return w
+			var s: AudioStream = AudioStreamMP3.load_from_file(f) if e == "mp3" else AudioStreamOggVorbis.load_from_file(f)
+			if s and s.get_length() > 0.0:
+				s.loop = true
+				return s
+	return null
 
 func ambience(n: String, db := -14.0) -> void:
 	_amb.stop()

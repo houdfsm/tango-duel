@@ -17,7 +17,7 @@ var _robot: Fighter
 var _who: Button              # the name of your fighter beside him
 
 func _ready() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.grab(false)
 	if (Game.args.has("auto") and not Game.args.has("host") and not Game.args.has("join")) or (Game.args.has("shot") and Game.args.get("scene", "") != "menu"):
 		if Game.cfg.mode == Modes.SQUAD: Net.start_solo.call_deferred()
 		else: get_tree().change_scene_to_file.call_deferred("res://scenes/match.tscn")
@@ -63,8 +63,21 @@ func _load_map() -> void:
 	var at: Transform3D = arena.spawns[0]
 	_dummy.spawn(at)
 	_dummy.cur = maxi(0, Weapons.index_of(Game.cfg.fav))
+	_studio()
 	_dress()
 	_t = 0.0
+
+## Studio light that touches nothing but the fighter: warm from the front, cool along the edge from behind.
+const STUDIO := 1 << 18
+func _studio() -> void:
+	for l: Array in [[Vector3(-1.3, 2.3, 2.3), Color("ffe9d2"), 1.5], [Vector3(1.5, 1.2, 1.9), Color("cfe0ff"), 0.45], [Vector3(1.4, 2.4, -1.6), Color("a9cfff"), 2.6], [Vector3(-1.7, 1.9, -1.5), Color("ffb879"), 1.6]]:
+		var o := OmniLight3D.new()
+		o.light_color = l[1]
+		o.light_energy = l[2]
+		o.omni_range = 5.0
+		o.light_cull_mask = STUDIO
+		o.position = Basis(Vector3.UP, _dummy.yaw + PI) * (l[0] as Vector3)
+		_dummy.add_child(o)
 
 ## The chosen fighter, with the favourite weapon. A new one introduces himself.
 func _dress(new := false) -> void:
@@ -73,8 +86,9 @@ func _dress(new := false) -> void:
 	_robot = Fighter.new(_dummy, Game.cfg.skin)
 	add_child(_robot)
 	_robot.hold(_dummy.cur)
+	for m: VisualInstance3D in _robot.find_children("*", "VisualInstance3D", true, false): m.layers |= STUDIO
 	if new:
-		_dummy.dance(randi() % 6)
+		_dummy.dance(Fighter.show_off(_dummy))
 		_show_t = 6.0
 	if _who: _plate()
 
@@ -89,7 +103,7 @@ func _process(delta: float) -> void:
 			_dummy.stop_dance()
 			_show_t = randf_range(4.0, 7.0)
 		else:
-			_dummy.dance(randi() % 6)
+			_dummy.dance(Fighter.show_off(_dummy))
 			_show_t = randf_range(7.0, 11.0)
 	var o := _dummy.global_position
 	var a := _dummy.yaw + PI + 0.42 + sin(_t * 0.22) * 0.32

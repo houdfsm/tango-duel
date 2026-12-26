@@ -3,7 +3,7 @@ class_name Fighter extends Node3D
 
 const LOOKS := ["soldier", "swat"]
 ## The two teams to choose from: id, name, one line about them.
-const MOGGERS := [["marlo", "MARLO", "Streams every kill. The chat goes wild."], ["elchico", "EL CHICO", "Cheekbones that cut glass. And bullets."], ["clavicle", "CLAVICLE", "Never skips a day. Shoulders like a door."], ["mewtiful", "MEWTIFUL", "Tongue up, chin out, crown on. Does not talk, he mews."]]
+const MOGGERS := [["marlo", "MARLO", "Streams every kill. The chat goes wild."], ["elchico", "EL CHICO", "Cheekbones that cut glass. And bullets."], ["clavicle", "CLAVICLE", "Black tie, fresh fade, shoulders like a door."], ["mewtiful", "MEWTIFUL", "Tongue up, chin out, crown on. Does not talk, he mews."]]
 const BRAINROT := [["triplet", "TRIPLE T", "Knocks three times. The third one is with the bat."], ["cappuccina", "CAPPUCCINA", "Dances on tiptoe and serves it hot."], ["tralalero", "TRALALERO", "Three legs, three sneakers, too many teeth."], ["chimpanzini", "CHIMPANZINI", "Half ape, half banana, fully armed."]]
 const TEAMS := ["MOGGERS", "BRAINROT"]
 const TEAM_COL := [Color("ffc94d"), Color("ff6fb0")]
@@ -11,8 +11,11 @@ const SCALE := 0.96
 ## The hollow of the right shoulder on the resting body: here the stock of a rifle sits. CHEST: how far some people stick out there.
 const POCKET := Vector3(-0.072, 1.452, 0.084)
 const CHEST := {soldier = 0.115, swat = 0.115, triplet = 0.142, cappuccina = 0.042, chimpanzini = 0.135}
+## Whose head reaches further forward than a human one: there the zone for head shots does too.
+const SNOUT := {tralalero = 0.075}
 ## animation, name on screen, liveliest moment to start from (seconds), speed
-const DANCES := [["dance_wild", "GO WILD", 16.0, 1.2], ["dance_groove", "GROOVE", 9.0, 1.7], ["dance_silly", "SILLY", 7.5, 1.25], ["dance_smooth", "SMOOTH", 5.5, 1.2], ["dance_cool", "COOL MOVES", 21.0, 1.35], ["cheer", "CHEER", 0.0, 1.2], ["clap", "SLOW CLAP", 0.0, 1.0], ["wave", "WAVE", 0.0, 1.0]]
+const DANCES := [["dance_wild", "GO WILD", 16.0, 1.2], ["dance_groove", "GROOVE", 9.0, 1.7], ["dance_silly", "SILLY", 7.5, 1.25], ["dance_smooth", "SMOOTH", 5.5, 1.2], ["dance_cool", "COOL MOVES", 21.0, 1.35], ["cheer", "CHEER", 0.0, 1.2], ["clap", "SLOW CLAP", 0.0, 1.0], ["wave", "WAVE", 0.0, 1.0], ["mewing", "MEWING", 0.0, 1.0]]
+const MEW := 8
 
 var actor: Actor
 var look := "soldier"
@@ -47,6 +50,8 @@ var _mod: AimPose
 var _mesh: MeshInstance3D
 var _low := 0.0
 var _dance_rate := 1.0
+var _mew := 0.0               # 1 = the hand is at the jaw
+var _mew_t := 0.0
 var _disco: OmniLight3D
 var _head_c := Vector3.ZERO
 var _b := {}
@@ -61,7 +66,10 @@ var _foot := {L = 0.0, R = 0.0}      # how far each foot goes up or down to stan
 var _foot_n := {L = Vector3.UP, R = Vector3.UP}
 var _near_wall := 0.0
 var _stance := 0.0            # 1 = side on behind a rifle, 0 = facing the target
-var _wrap := 1.0              # the left hand is around the fore-end (1) or busy with the magazine (0)
+var _loose: Loose             # a tail, a peel, a third leg
+var heft := Heft.new()        # the weight of the weapon
+var _was_v := Vector3.ZERO
+var _was_look := Vector2.ZERO
 
 static var _moves: AnimationLibrary
 
@@ -121,7 +129,8 @@ func _init(a: Actor, which := "soldier") -> void:
 	rig = Rig.new(sk)
 	for n: String in ["", "Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head", "L Foot", "R Foot", "L Calf", "R Calf"]:
 		_b[n] = rig.bone(n)
-	_head_c = rig.rest[_b["Head"]].basis.orthonormalized().inverse() * Vector3(0, 0.1, 0.02)
+	_head_c = rig.rest[_b["Head"]].basis.orthonormalized().inverse() * Vector3(0, 0.1, 0.02 + SNOUT.get(which, 0.0))
+	_loose = Loose.of(rig)
 	if _moves == null:
 		_moves = load("res://assets/fighters/moves.res")
 	anim = AnimationPlayer.new()
@@ -151,6 +160,8 @@ func _init(a: Actor, which := "soldier") -> void:
 			_swing_side = -_swing_side
 		else:
 			_kick = minf(1.0, _kick + 0.3 + w.kick * 0.14)
+			heft.push(Vector3(randf_range(-0.03, 0.03), 0.02, 0.10 + 0.05 * w.kick))
+			heft.spin(Vector3(0.35 + 0.22 * w.kick, randf_range(-0.3, 0.3), randf_range(-0.35, 0.35)))
 			_eject(w))
 	actor.switched.connect(func(i: int) -> void: hold(i))
 
@@ -205,6 +216,7 @@ func hold(i: int) -> void:
 		wpn.node.queue_free()
 	wpn = Weapons.build(i, o)
 	wpn_i = i
+	heft.take(Weapons.LIST[i].id)
 	gun_holder.add_child(wpn.node)
 	if ghost:
 		set_ghost(true)
@@ -229,7 +241,8 @@ func dance(id: String) -> void:
 	if ghost:
 		set_ghost(false)
 	emote = id
-	anim.play(id, 0.25)
+	_mew_t = 0.0
+	anim.play(clip(id), 0.25)
 	for d: Array in DANCES:
 		if d[0] == id:
 			_dance_rate = d[3]
@@ -240,6 +253,15 @@ func dance(id: String) -> void:
 		_disco.position = Vector3(0.6, 2.3, 1.5)
 		add_child(_disco)
 	_disco.visible = true
+
+## Something to show off with. Moggers like to mew.
+static func show_off(a: Actor) -> int:
+	var look_: String = a.body.look if a.body else ""
+	return MEW if randf() < (0.4 if MOGGERS.any(func(e: Array) -> bool: return e[0] == look_) else 0.12) else randi() % 6
+
+## The animation behind an emote. Mewing is a calm stance; the hands and the head come from scripts/mew.gd.
+static func clip(id: String) -> String:
+	return "idle" if id == "mewing" else id
 
 func lights_off() -> void:
 	if _disco: _disco.visible = false
@@ -382,6 +404,11 @@ func _process(delta: float) -> void:
 	_speed = lerpf(_speed, lv.length(), minf(1.0, delta * 12.0))
 	_air = move_toward(_air, 0.0 if actor.on_ground() else 1.0, delta * 6.0)
 	_kick = move_toward(_kick, 0.0, delta * 6.0)
+	heft.turned(clampf(actor.pitch - _was_look.y, -0.3, 0.3), clampf(angle_difference(_was_look.x, actor.yaw), -0.3, 0.3))
+	_was_look = Vector2(actor.yaw, actor.pitch)
+	heft.hurried((Basis(Vector3.UP, -actor.yaw) * (actor.velocity - _was_v)).limit_length(9.0))
+	_was_v = actor.velocity
+	heft.step(delta)
 	if _swing >= 0.0:
 		_swing += delta
 		if _swing > 2.0: _swing = -1.0
@@ -432,8 +459,13 @@ func _process(delta: float) -> void:
 		anim.speed_scale = _dance_rate
 		_disco.light_color = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0004, 1.0), 0.55, 1.0)
 		_disco.light_energy = 2.0 + 1.2 * absf(sin(Time.get_ticks_msec() * 0.00607))   # on the beat, 116 bpm
-		if anim.current_animation != emote:
-			anim.play(emote, 0.25)
+		if emote == "mewing":       # no disco: one cold light that breathes with the beat
+			_disco.light_color = Color(0.82, 0.80, 1.0)
+			_disco.light_energy = 0.5 + 0.7 * exp(-fposmod(_mew_t, Mew.BEAT) / Mew.BEAT * 3.0)
+		if anim.current_animation != clip(emote):
+			anim.play(clip(emote), 0.25)
+	_mew_t += delta
+	_mew = move_toward(_mew, 1.0 if emote == "mewing" else 0.0, delta * 3.4)
 	_leg = lerp_angle(_leg, want, minf(1.0, delta * 10.0))
 	var s := SCALE * actor.size
 	global_transform = Transform3D(Basis(Vector3.UP, actor.yaw + _leg + PI).scaled(Vector3.ONE * s), actor.get_global_transform_interpolated().origin)
@@ -474,6 +506,9 @@ func pose(delta: float) -> void:
 	if _limp_on:
 		return
 	_pose(delta)
+	if _loose:
+		var cm := get_viewport().get_camera_3d()
+		_loose.follow(delta, sk.global_transform, cm != null and cm.global_position.distance_squared_to(global_position) < Loose.NEAR)
 	var hd := sk.get_bone_global_pose(_b["Head"])
 	head_off = global_transform * (hd.origin + hd.basis.orthonormalized() * _head_c * actor.big_head) - actor.get_global_transform_interpolated().origin
 	_head_t = Time.get_ticks_msec() * 0.001
@@ -482,8 +517,9 @@ func _pose(_delta: float) -> void:
 	var t := Time.get_ticks_msec() * 0.001
 	sk.set_bone_pose_scale(_b["Head"], Vector3.ONE * actor.big_head)
 	gun_holder.visible = _aim > 0.5
-	if _aim <= 0.01:
+	if _aim <= 0.01 or _mew > 0.0 and emote == "mewing":
 		medkit.visible = false
+		if _mew > 0.0: Mew.pose(self, _mew_t, smoothstep(0.0, 1.0, _mew))
 		return
 	var k := smoothstep(0.0, 1.0, _aim)
 	# crouch: drop the hips but keep the feet where the animation put them
@@ -527,7 +563,7 @@ func _pose(_delta: float) -> void:
 	# spine: square up to the target while keeping a little of the run's sway
 	for e: Array in [["Spine1", 0.55], ["Spine2", 1.0]]:
 		var b: int = _b[e[0]]
-		var goal := _turn((yw + blade) * e[1], pitch * 0.45 * e[1] - 0.1 - _crouch * 0.18 * e[1] + sl * 0.5 * e[1]) * rig.rest[b].basis
+		var goal := _turn((yw + blade - 0.05 * _kick) * e[1], pitch * 0.45 * e[1] - 0.1 - _crouch * 0.18 * e[1] + sl * 0.5 * e[1] + 0.045 * _kick * e[1]) * rig.rest[b].basis          # a shot pushes the right shoulder back
 		var now := sk.get_bone_global_pose(b).basis
 		rig.face(b, now.orthonormalized().slerp(goal.orthonormalized(), 0.86 * k))
 	if actor.stun_t > 0.0: pitch = -0.35 + sin(t * 61.0) * 0.02
@@ -551,9 +587,10 @@ func _pose(_delta: float) -> void:
 	var off := Vector3(0.075, -0.045, -0.31)
 	if small: off = Vector3(0.03, -0.02, -0.5 if pistol else -0.42)
 	elif w.id == "rpg7": off = Vector3(0.145, -0.085, -0.24)      # the tube lies on the shoulder
-	var rx := _kick * 0.1
-	var ry := 0.0
-	var rz := 0.0
+	var rx := _kick * 0.1 + heft.turn.x
+	var ry := heft.turn.y
+	var rz := heft.turn.z - heft.turn.y * 0.5
+	off += heft.at
 	off.z += _kick * 0.045
 	var relaxed := actor.frozen or (actor.last_shot < t - 2.5 and not actor.ads and not actor.alert)
 	_low = move_toward(_low, 1.0 if relaxed else 0.0, _delta * 5.0)
@@ -604,43 +641,28 @@ func _pose(_delta: float) -> void:
 			_streak.transform = Transform3D(gp, neck + gp * Vector3(0.0, 0.10, -0.02))
 			Motion.trail(_streak.mesh, w, _strong, _swing_side, _swing)
 	gun_holder.transform = gt
-	var gb := gt.basis
-	var steep: float = wpn.get("steep", 0.3)
-	if w.kind == "melee":
-		rig.grab("R", gt.origin, gb * Vector3(-0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), g * Vector3(0.75, -1.0, 0.35), 0.022, 0.07)
-		rig.curl("R", 0.98, 0.92, 0.75)
-	else:
-		rig.grab("R", gt.origin, gb * Vector3(0.42 if pistol else 0.0, -steep, -0.9 if pistol else -1.0), gb * Vector3(0.05, 1.0, -steep), g * (Vector3(0.5, -1.0, 0.25) if rifle else Vector3(0.75, -1.0, 0.35)), wpn.get("thick", 0.026), 0.07)
-		rig.curl("R", 0.85, 0.45, 0.55)
+	var pole := g * (Vector3(0.5, -1.0, 0.25) if rifle else Vector3(0.75, -1.0, 0.35))
+	var own := Grips.of(rig, w.id, "R")
+	var far: float = m.get("reach", 0.0)
+	if far > 0.0: rig.hold("R", gt, own, pole, Vector3(0.0, 0.0, float(wpn.travel) * float(m.bolt)) * far, Grips.of(rig, w.id, "B"), far)
+	else: rig.hold("R", gt, own, pole)
 	var elbow := g * Vector3(-0.55, -1.0, 0.1)
 	medkit.visible = use and actor.use_kind == "medkit"
 	if use:
 		var head := sk.get_bone_global_pose(_b["Head"]).origin
 		var at := head + g * Vector3(-0.08, -0.4, -0.3)
 		at.y += sin(t * 9.0) * 0.012
-		rig.grab("L", at + g * Vector3(-0.07, 0, 0), g * Vector3(0.7, 0.2, -0.3), g * Vector3(0, 1, 0), elbow, 0.03)
-		rig.curl("L", 0.5)
 		medkit.transform = Transform3D(g * Basis.from_euler(Vector3(-0.3, 0.2, 0)), at)
+		rig.hold("L", medkit.transform, Grips.of(rig, "gear", "kit"), elbow)
 	elif w.id == "knife":
 		rig.grab("L", neck + g * Vector3(-0.17, -0.12, -0.34), g * Vector3(0.35, 0.75, -0.6), g * Vector3(0.75, 0.2, 0.6), elbow, 0.02, 0.07)
-		rig.curl("L", 0.72, -1.0, 0.5)
-	elif w.kind == "melee":
-		rig.grab("L", gt * Vector3(0, 0, 0.115), gb * Vector3(0.1, -0.9, -0.45), gb * Vector3(0.0, -0.25, -1.0), elbow, 0.022, 0.07)
-		rig.curl("L", 0.98, -1.0, 0.75)
-	elif small:
-		var a := Vector3(-0.012, -0.018, -0.012)
-		if not m.is_empty(): a = m.hand
-		rig.grab("L", gt * a, gb * Vector3(0.62, -0.02, -0.75), gb * Vector3(0.0, 1.0, -0.3), elbow, 0.036, 0.07)
-		rig.curl("L", 0.75, -1.0, 0.3)
+		rig.fingers("L", Grips.bare(rig, "L", "guard"))
+	elif not m.is_empty():
+		var way := Grips.way(rig, w.id, wpn, m, clampf(1.0 - actor.reload_t / maxf(0.1, w.reload), 0.0, 1.0))
+		rig.hold("L", gt, way[0], g * Vector3(-0.4, -1.0, 0.05), way[3], way[1], way[2])
 	else:
-		# the palm comes from below left, the fingers go around the fore-end
-		_wrap = move_toward(_wrap, 1.0 if m.is_empty() else 0.0, _delta * 6.0)
-		var a: Vector3 = wpn.left if m.is_empty() else m.hand
-		var turn := 0.6 * _wrap
-		var palm := gb * Vector3(sin(turn), cos(turn), 0.0)
-		var f := (gb * Vector3(cos(turn), -sin(turn), -1.12 - 0.1 * _wrap)).normalized()
-		a.y += 0.024 * _wrap
-		if m.is_empty():
-			a.z = minf(a.z + 1.15 * rig.short("L", gt * a - f * 0.075 - palm * 0.03, 0.98 if w.id == "shotgun" else 0.9), maxf(a.z, (wpn.mag_hold as Vector3).z - 0.05))
-		rig.grab("L", gt * a, f, palm.cross(f), g * Vector3(-0.4, -1.0, 0.05), 0.032, 0.075)
-		rig.curl("L", lerpf(0.62, 0.85, _wrap), -1.0, 0.35)
+		var a := Grips.of(rig, w.id, "L")
+		var by := Vector3.ZERO
+		if rifle:          # an arm that is too short takes the fore-end further back
+			by.z = minf(1.15 * rig.short("L", gt * (a[0] as Vector3), 0.98 if w.id == "shotgun" else 0.9), maxf(0.0, (wpn.mag_hold as Vector3).z - 0.05 - (wpn.left as Vector3).z))
+		rig.hold("L", gt, a, g * Vector3(-0.4, -1.0, 0.05), by)

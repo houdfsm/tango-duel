@@ -1,6 +1,6 @@
 extends Node
 ## Draws the pictures of weapons and fighters and the five mini maps into assets/ui. Run it again after changing one of them:
-## godot --path . res://tools/bake_ui.tscn -- --nosave   (--only=NAME for a single picture, --guns to leave out the maps, --faces for the fighters alone)
+## godot --path . res://tools/bake_ui.tscn -- --nosave   (--only=NAME,NAME for single pictures, --guns to leave out the maps, --faces for the fighters alone)
 const N := 576                # pixels across a map
 const S := 2                  # samples per pixel in each direction
 
@@ -8,6 +8,7 @@ func _ready() -> void:
 	for e: Array in Fighter.MOGGERS + Fighter.BRAINROT:
 		await _portrait("skin_" + e[0], e[0], Vector2i(300, 340))
 		await _portrait("face_" + e[0], e[0], Vector2i(96, 96))
+		await _emotes(e[0])
 	if Game.args.has("faces"):
 		print("BAKED")
 		Game.quit()
@@ -25,9 +26,12 @@ func _ready() -> void:
 	print("BAKED")
 	Game.quit()
 
+func _skip(name: String) -> bool:
+	return Game.args.has("only") and name not in str(Game.args.only).split(",")
+
 ## `from`: the side the camera stands on. `icon`: bright and almost without colour, to read well on the screen.
 func _pic(name: String, g: Node3D, size: Vector2i, from: Vector3, icon := false) -> void:
-	if Game.args.has("only") and name != Game.args.only: return
+	if _skip(name): return
 	var v := SubViewport.new()
 	v.size = size * 2
 	v.own_world_3d = true
@@ -75,7 +79,7 @@ const HEADS := {triplet = [0.62, 0.1], cappuccina = [0.5, 0.05], tralalero = [0.
 
 ## A fighter from the chest up with a rifle in hand, or only the face.
 func _portrait(name: String, id: String, size: Vector2i) -> void:
-	if Game.args.has("only") and name != Game.args.only: return
+	if _skip(name): return
 	var v := SubViewport.new()
 	v.size = size * 2
 	v.own_world_3d = true
@@ -86,7 +90,7 @@ func _portrait(name: String, id: String, size: Vector2i) -> void:
 	Armory.stage(v)
 	for l in v.find_children("*", "DirectionalLight3D", true, false):
 		l.basis = Basis(Vector3.UP, PI) * l.basis
-		l.light_energy *= 0.6
+		l.light_energy *= 0.6 * float(DIM.get(id, 1.0))
 	var a := Actor.new()
 	v.add_child(a)
 	a.set_physics_process(false)
@@ -114,6 +118,57 @@ func _portrait(name: String, id: String, size: Vector2i) -> void:
 		if im.get_used_rect().get_area() > size.x * size.y: break
 	im.resize(size.x, size.y, Image.INTERPOLATE_LANCZOS)
 	im.save_png("res://assets/ui/%s.png" % name)
+	v.queue_free()
+
+## When each emote looks most like itself (seconds after it began), for the emote wheel.
+const DIM := {cappuccina = 0.68}          # white porcelain and white lace need less light
+const BEST := {dance_wild = 0.75, dance_groove = 0.75, dance_silly = 2.5, dance_smooth = 1.75, dance_cool = 0.75, cheer = 1.3, clap = 1.5, wave = 1.25, mewing = 3.4}
+
+## All emotes of one fighter in one picture, three in a row (see scripts/wheel.gd).
+func _emotes(id: String) -> void:
+	var name := "emotes_" + id
+	if _skip(name): return
+	var v := SubViewport.new()
+	v.size = Vector2i(Wheel.CELL, Wheel.CELL) * 3
+	v.own_world_3d = true
+	v.transparent_bg = true
+	v.msaa_3d = Viewport.MSAA_8X
+	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(v)
+	Armory.stage(v)
+	for l in v.find_children("*", "DirectionalLight3D", true, false):
+		l.basis = Basis(Vector3.UP, PI) * l.basis
+		l.light_energy *= 0.75 * float(DIM.get(id, 1.0))
+	var a := Actor.new()
+	v.add_child(a)
+	a.set_physics_process(false)
+	var f := Fighter.new(a, id)
+	v.add_child(f)
+	var c := Camera3D.new()
+	c.fov = 12.0
+	v.add_child(c)
+	c.make_current()
+	await get_tree().create_timer(1.5).timeout
+	var all := Image.create(Wheel.CELL * 3, Wheel.CELL * ceili(Fighter.DANCES.size() / 3.0), false, Image.FORMAT_RGBA8)
+	for i in Fighter.DANCES.size():
+		var e: String = Fighter.DANCES[i][0]
+		f.dance(e)
+		f.lights_off()
+		await get_tree().create_timer(BEST[e]).timeout
+		await RenderingServer.frame_post_draw
+		# the dances wander about: the camera looks at the hips
+		var hip := (f.global_transform * f.sk.get_bone_global_pose(f.sk.find_bone("Bip01 Pelvis"))).origin
+		var near := e == "mewing"
+		var at := Vector3(hip.x, a.global_position.y + (1.42 if near else 1.24), hip.z)
+		var tall := 1.05 if near else 1.8
+		c.position = at + Vector3(-0.28, 0.10, -1.0).normalized() * tall * 0.5 / tan(deg_to_rad(c.fov * 0.5))
+		c.look_at(at)
+		for k in 2: await RenderingServer.frame_post_draw
+		var im := v.get_texture().get_image()
+		im.convert(Image.FORMAT_RGBA8)
+		im.resize(Wheel.CELL, Wheel.CELL, Image.INTERPOLATE_LANCZOS)
+		all.blit_rect(im, Rect2i(0, 0, Wheel.CELL, Wheel.CELL), Vector2i(i % 3, i / 3) * Wheel.CELL)
+	all.save_png("res://assets/ui/%s.png" % name)
 	v.queue_free()
 
 ## A floor plan, felt out with boxes: walls light, low cover grey, roofed rooms darker than the open ground.

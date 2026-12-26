@@ -18,11 +18,13 @@ if "--reweigh" in a:
 	d = json.load(open(out + ".json")); s = d["surf"][0]; v = np.frombuffer(base64.b64decode(s["v"]), "<f4").reshape(-1, 3)
 	bi, bw = m["weigh"](v); s["b"] = kit.b64(bi, "<i4"); s["w"] = kit.b64(bw, "<f4"); json.dump(d, open(out + ".json", "w")); kit.log("new weights for", len(v)); sys.exit()
 if quick:
+	if m.get("fur"): kit.join(m["high"].name, [m["high"], m["fur"]()])
 	kit.look(out, [tuple(map(float, v.split(","))) for v in opt("views", "0,0:35,10:180,0").split(":")])
 	if opt("face", "") != "": kit.look(out + "_face", [(0, 0), (40, 5)], (400, 400), tuple(map(float, opt("face", "0,0,1.66").split(","))), 0.55)
 	if opt("hand", "") != "": kit.look(out + "_hand", [(-40, 0), (120, 0)], (400, 400), (0.60, -0.09, 0.98), 0.36)
 	sys.exit()
 fine = m["high"]; light = kit.lighter(fine, m["tris"], m["keep"])
+if m.get("fur"): fine = kit.join(fine.name, [fine, m["fur"]()])
 extra = m["extra"]; lows = [light] + [o for o, _ in extra]
 kit.unwrap(lows, m["roomy"])
 size = int(opt("size", 2048))

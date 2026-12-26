@@ -97,7 +97,7 @@ func _screen() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	Game.settings_changed.connect(_on_settings)
 	if not Game.args.has("auto"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Game.grab(true)
 
 func _warm_up() -> void:
 	Game.loading = true
@@ -212,7 +212,7 @@ func _open_shop() -> void:
 	shop.done.connect(_shop_closed.bind(had))
 	ui.add_child(shop)
 	if not Game.args.has("auto"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		Game.grab(false)
 
 func _shop_closed(had: Array) -> void:
 	var done := shop.is_ready
@@ -220,7 +220,7 @@ func _shop_closed(had: Array) -> void:
 	hud.visible = not over
 	player.shopping = false
 	if not Game.args.has("auto") and _pause == null and not over:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Game.grab(true)
 	if player.dead or over:
 		return
 	# the newest gun goes straight into your hands
@@ -702,7 +702,7 @@ func _gloat(b: Actor) -> void:
 	if is_instance_valid(b) and not b.dead and player.dead:
 		b.wish = Vector3.ZERO
 		b.velocity = Vector3.ZERO
-		b.dance(randi() % 6)
+		b.dance(Fighter.show_off(b))
 
 func _end_round(winner: int, how: String) -> void:
 	if not live:
@@ -737,7 +737,7 @@ func _finish() -> void:
 		if Game.args.has("quit"):
 			Game.quit()
 			return
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.grab(false)
 	hud.visible = false
 	Engine.time_scale = float(Game.args.get("speed", "1"))
 	var win: bool = score[0] > score[1]
@@ -816,7 +816,7 @@ func _party(you_won: bool) -> void:
 		a.body.revive()
 		if a.brain: a.brain.set_physics_process(false)
 	if brain2: brain2.set_physics_process(false)
-	star.dance(randi() % 5)
+	star.dance(Fighter.show_off(star))
 	other.dance(6)
 	_show_cam = Camera3D.new()
 	_show_cam.fov = 48.0
@@ -858,7 +858,7 @@ func _open_pause() -> void:
 	_pause_panel([["RESTART MATCH", func() -> void: Game.go("res://scenes/match.tscn", "RESTARTING")], ["QUIT TO MENU", func() -> void: Game.go("res://scenes/menu.tscn")]])
 
 func _pause_panel(more: Array, title := "PAUSED") -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.grab(false)
 	_pause = Control.new()
 	_pause.process_mode = Node.PROCESS_MODE_ALWAYS
 	_pause.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -885,10 +885,24 @@ func _resume() -> void:
 	_pause.queue_free()
 	_pause = null
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if shop else Input.MOUSE_MODE_CAPTURED
+	Game.grab(not shop)
+
+## The closest dancer decides what you hear.
+func _tune() -> void:
+	var who: Actor = null
+	var best := 1e9
+	var cam := get_viewport().get_camera_3d()
+	for a: Actor in _everyone():
+		if a.dancing < 0: continue
+		var far := 0.0 if a == player or cam == null else cam.global_position.distance_to(a.global_position)
+		if far < best:
+			best = far
+			who = a
+	if who: Sfx.dance("mewing" if who.dancing == Fighter.MEW else "dance", who == player, best)
+	else: Sfx.dance("")
 
 func _process(delta: float) -> void:
-	Sfx.dance(_everyone().any(func(a: Actor) -> bool: return a.dancing >= 0))
+	_tune()
 	if _show_cam:
 		var a := _show_yaw + PI + sin(Time.get_ticks_msec() * 0.0004) * 0.5
 		_show_cam.position = _show_at + Vector3(sin(a) * 3.9, 1.3, cos(a) * 3.9)

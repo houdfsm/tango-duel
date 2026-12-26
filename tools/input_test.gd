@@ -99,7 +99,10 @@ func _init() -> void:
 		await _hits(m, p, b)
 		await _blades(m, p, b)
 		await _items(m, p, b)
-	if part in [0, 2]: await _weapons(m, p)
+	if part in [0, 2]:
+		await _emotes(p, game)
+		await _arms(p)
+		await _weapons(m, p)
 	if part in [0, 1]: await _rounds(m, p, b, game)
 	print("INPUT TEST part=", part, " fails=", fails)
 	quit(fails)
@@ -242,6 +245,72 @@ func _aiming(_m: Node, p: Node, b: Node, game: Node) -> void:
 	game.reset_controls()
 	ok("controls can be reset", game.bound("jump") == was)
 	await ticks(60)
+
+## The wheel of emotes: hold the button, push the mouse towards one, let go.
+func _emotes(p: Node, game: Node) -> void:
+	game.args["ghost"] = "1"      # nobody moves a real mouse here
+	var sound: Node = root.get_node("Sfx")
+	var push := func(x: float, y: float) -> void:
+		var e := InputEventMouseMotion.new()
+		e.relative = Vector2(x, y)
+		Input.parse_input_event(e)
+		await ticks(3)
+	p.select(0)
+	await ticks(40)
+	var yaw: float = p.yaw
+	var full: int = p.ammo[p.cur].mag
+	Input.action_press("dance")
+	await ticks(18)
+	ok("holding the button opens the wheel", p.wheel and p.dancing < 0 and p.pick < 0)
+	await push.call(-60.0, -85.0)
+	ok("the mouse picks an emote and the view stays", p.pick == p.body.MEW and p.yaw == yaw, p.pick)
+	Input.action_release("dance")
+	await ticks(4)
+	ok("letting go starts it: mewing", not p.wheel and p.dancing == p.body.MEW)
+	await ticks(20)
+	ok("mewing has a beat of its own", sound._track == "mewing!" and sound._dance.stream != sound.lib["dance"], sound._track)
+	Input.action_press("dance")
+	await ticks(18)
+	await push.call(90.0, 30.0)
+	var other: int = p.pick
+	await tap("ads", 3)
+	Input.action_release("dance")
+	await ticks(4)
+	ok("right click closes the wheel, nothing changes", not p.wheel and other >= 0 and other != p.body.MEW and p.dancing == p.body.MEW, [other, p.dancing])
+	await tap("dance", 2)
+	ok("a short press stops", p.dancing < 0)
+	await tap("dance", 2)
+	ok("another one brings the last emote back", p.dancing == p.body.MEW)
+	Input.action_press("dance")
+	await ticks(18)
+	await push.call(0.0, -95.0)
+	await tap("fire", 3)
+	ok("a click takes the emote and fires no shot", p.dancing == 0 and p.ammo[p.cur].mag == full, [p.dancing, p.ammo[p.cur].mag])
+	Input.action_release("dance")
+	await ticks(30)
+	await tap("fwd", 10)
+	ok("walking stops it", p.dancing < 0)
+	game.args.erase("ghost")
+
+## What you see of your own arms: no broken wrists and no open sleeves in the picture.
+func _arms(p: Node) -> void:
+	var worst := 0.0
+	var near := 9.0
+	var which := ""
+	for i in 12:
+		p.select(i)
+		for n in 75:
+			if n == 40 and p.weapon().kind == "melee": p.try_fire(true, false)
+			await physics_frame
+			if n < 30: continue
+			for d: String in ["L", "R"]:
+				var a: float = rad_to_deg(p.arm_rig.bent[d])
+				if a > worst:
+					worst = a
+					which = p.weapon().name
+				near = minf(near, (p.arm_rig.shoulder(d) - p.arm_rig.eye.origin).dot(p.arm_rig.eye.basis * Vector3(0, -cos(p.arm_rig.low), sin(p.arm_rig.low))))
+	ok("no wrist bends more than a real one", worst < 85.0, [roundi(worst), which])
+	ok("shoulders stay out of the picture", near > 0.08, near)
 
 ## One bullet into the body or the head of a standing enemy without a shield; returns the damage.
 func _shoot(p: Node, b: Node, i: int, head: bool, shield := 0.0) -> float:

@@ -1,5 +1,5 @@
 """Baked pictures -> textures of the game with their import settings.
-python tools/people/pack.py <folder with the pictures> id=name... (from the project folder)"""
+python tools/people/pack.py <folder with the pictures> id=name... [--arms] (from the project folder; --arms: only the arms for the own view)"""
 import os, re, sys
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
@@ -20,11 +20,14 @@ def one(job):
 
 
 jobs = []
-for w in sys.argv[2:]:
+for w in [a for a in sys.argv[2:] if a != "--arms"]:
 	i, src = (w.split("=") + [w])[:2]; base = sys.argv[1] + "/" + src; person = os.path.exists(base + "_body_c.png")
-	for part in ("body", "head", "gear") if person else ("body",):
+	for part in () if "--arms" in sys.argv else ("body", "head", "hair", "gear") if person else ("body",):
 		for k in ("c", "n", "orm"):
+			if part == "gear" and os.path.exists(base + "_hair_c.png"): continue      # curls instead of things to wear
 			f = base + ("_" if part == "gear" or not person else "_%s_" % part) + k + ".png"
 			if os.path.exists(f): jobs.append((f, A + "%s_%s_%s.jpg" % (i, part, k), k))
+	for k in ("c", "n", "orm"):          # the finer arms for the view from the own eyes
+		if os.path.exists(base + "_arms_%s.png" % k): jobs.append((base + "_arms_%s.png" % k, A + "%s_arms_%s.jpg" % (i, k), k))
 with ThreadPoolExecutor(6) as ex:
 	for x in ex.map(one, jobs): print(x)

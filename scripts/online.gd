@@ -387,9 +387,23 @@ func _places(n: int, avoid: Array, by := Vector3.INF) -> Array:
 		out.append(best)
 	return out
 
+## Where somebody starts and which way they look: towards look_at, or past the wall that stands in between.
 func _place(a: Actor, at: Vector3, look_at: Vector3) -> Array:
 	var to := look_at - at
-	return [at + Vector3.UP * 0.05, atan2(-to.x, -to.z), a.life + 1]
+	var straight := atan2(-to.x, -to.z)
+	var best := straight
+	var most := -1e9
+	var eye := at + Vector3.UP * 1.5
+	for i: int in [0, 1, -1, 2, -2, 3, -3, 4, -4]:
+		var far := 16.0
+		for side: float in [-0.12, 0.12]:
+			var hit := a.ray(eye, eye + Basis(Vector3.UP, straight + i * 0.35 + side) * Vector3(0, 0, -16), Actor.L_WORLD)
+			if hit: far = minf(far, eye.distance_to(hit.position))
+		far -= absi(i) * 1.6
+		if far > most:
+			most = far
+			best = straight + i * 0.35
+	return [at + Vector3.UP * 0.05, best, a.life + 1]
 
 func _ready_people() -> Array:
 	return people().filter(func(a: Actor) -> bool: return _loaded.has(a.aid))
@@ -1080,7 +1094,7 @@ func _gloat(b: Actor) -> void:
 	if is_instance_valid(b) and not b.dead and b.foes.all(func(f: Actor) -> bool: return f.dead):
 		b.wish = Vector3.ZERO
 		b.velocity = Vector3.ZERO
-		b.dance(randi() % 6)
+		b.dance(Fighter.show_off(b))
 
 # --- what other fighters do -------------------------------------------------------------------------
 
@@ -1398,7 +1412,7 @@ func _resume() -> void:
 
 func _take_controls() -> void:
 	player.control = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if shop else Input.MOUSE_MODE_CAPTURED
+	Game.grab(not shop)
 
 ## Looking at another window (to send the code, say) stops you, and coming back gives you the controls again.
 func _notification(what: int) -> void:
@@ -1424,7 +1438,7 @@ func _end_screen(side: int) -> void:
 		_pause = null
 	if Game.args.has("auto"):
 		print("ONLINE END mode=%d side=%d scores=%s level=%s wave=%d kills=%s" % [mode, side, scores, level, wave, people().map(func(a: Actor) -> int: return a.stats.kills)])
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.grab(false)
 	hud.visible = false
 	Engine.time_scale = float(Game.args.get("speed", "1"))
 	var win := side == player.team
@@ -1513,7 +1527,7 @@ func _net_party(side: int) -> void:
 		a.frozen = true
 		a.body.first_person = false
 		a.body.revive()
-		a.dance(randi() % 5 if a in stars else 6)
+		a.dance(Fighter.show_off(a) if a in stars else 6)
 		if i > 0: a.body.lights_off()      # one disco light is enough for everybody
 		i += 1
 	_show_cam = Camera3D.new()

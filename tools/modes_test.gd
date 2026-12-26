@@ -97,6 +97,7 @@ func _fights() -> void:
 			if not b.dead and not b.frozen: b.take(999.0, p, "TEST", false, p.eye())
 		await physics_frame
 	ok("survival: reaches wave 4", m.wave == 4, "kills %d points %d" % [m.kills, m.points])
+	for i in 3: await process_frame      # the fourth shop opened just now, and _shut_shops counts once a frame
 	ok("survival: shop before every wave", shops == 4 and m.purses[p].money > 2500 + 13 * 150, [shops, m.purses[p].money])
 	ok("survival: scores kills", m.kills == 3 + 4 + 6 and m.points > 1500, m.kills)
 	p.take(99999.0, m.bots[0], "TEST", false, p.eye())

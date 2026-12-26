@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4cu0ou7xj56p"
-path.s3tc="res://.godot/imported/marlo_gear_n.jpg-8eae55d75cea5c0343ff9b32db54d8e7.s3tc.ctex"
+uid="uid://c2vdrodvkcfd2"
+path.s3tc="res://.godot/imported/marlo_arms_c.jpg-e0bb904a12b94e462583e8ea5c823b40.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/fighters/marlo_gear_n.jpg"
-dest_files=["res://.godot/imported/marlo_gear_n.jpg-8eae55d75cea5c0343ff9b32db54d8e7.s3tc.ctex"]
+source_file="res://assets/fighters/marlo_arms_c.jpg"
+dest_files=["res://.godot/imported/marlo_arms_c.jpg-e0bb904a12b94e462583e8ea5c823b40.s3tc.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

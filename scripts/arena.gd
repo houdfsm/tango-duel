@@ -301,10 +301,10 @@ func sky(hdr: String, rot: float, energy: float, ambient: float, sun_dir: Vector
 	sun = DirectionalLight3D.new()
 	sun.light_color = sun_col
 	sun.light_energy = sun_e
-	sun.light_angular_distance = 0.5
+	sun.light_angular_distance = 0.0          # a wide sun makes every shadow grainy and costs a fifth more time
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.4
-	sun.shadow_blur = 1.0
+	sun.shadow_blur = 1.5
 	sun.basis = Basis.looking_at(sun_dir.normalized(), Vector3.UP)
 	add_child(sun)
 

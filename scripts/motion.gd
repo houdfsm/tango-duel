@@ -16,7 +16,7 @@ static func span(u: float, a: float, b: float) -> float:
 ## hand: where the free hand is, pull: 0 = open hand on its way, 1 = closed around something, shell: carries a cartridge
 static func refill(id: String, w: Dictionary, u: float) -> Dictionary:
 	var lift := span(u, 0.0, 0.14) * (1.0 - span(u, 0.86, 1.0))
-	var r := {pos = Vector3(-0.02, 0.035, 0.03) * lift, rot = Vector3(0.24, 0.10, -0.38) * lift, mag = Vector3.ZERO, seen = true, bolt = 0.0, hand = w.left, pull = 1.0, shell = false}
+	var r := {pos = Vector3(-0.02, 0.035, 0.03) * lift, rot = Vector3(0.24, 0.10, -0.38) * lift, mag = Vector3.ZERO, seen = true, bolt = 0.0, hand = w.left, pull = 1.0, shell = false, reach = 0.0}
 	var home: Vector3 = w.left
 	if id == "shotgun":
 		# cartridge after cartridge into the port below, then one pump
@@ -68,9 +68,23 @@ static func refill(id: String, w: Dictionary, u: float) -> Dictionary:
 	var pulled := span(u, 0.70, 0.77) * (1.0 - span(u, 0.785, 0.81))
 	if pistol: pulled = maxf(pulled, 1.0 - span(u, 0.785, 0.81)) if w.get("dry", false) else pulled
 	r.bolt = pulled
-	r.hand = (r.hand as Vector3).lerp(rack + Vector3(0, 0, back * span(u, 0.70, 0.77) * (1.0 - span(u, 0.79, 0.84) * 0.4)), span(u, 0.60, 0.69)).lerp(home, span(u, 0.83, 0.95))
+	if id == "m700":          # the right hand works the bolt, the left one is already back
+		r.reach = span(u, 0.59, 0.67) * (1.0 - span(u, 0.83, 0.92))
+		r.hand = (r.hand as Vector3).lerp(home, span(u, 0.58, 0.67))
+		r.pos.z += 0.012 * pulled - 0.015 * bump(u, 0.815, 0.03)
+		return r
+	var tug := Vector3(0, 0, back * span(u, 0.70, 0.77) * (1.0 - span(u, 0.79, 0.84) * 0.4))
+	if id == "m4a1":          # no handle to pull: a slap with the flat hand lets the bolt fly forward
+		tug = Vector3(-0.050, -0.012, 0.015) * (1.0 - span(u, 0.71, 0.765)) + Vector3(-0.030, -0.01, 0.0) * span(u, 0.785, 0.83)
+		pulled = 1.0 - span(u, 0.765, 0.78) if w.get("dry", false) else 0.0
+		r.bolt = pulled
+		r.pos.x += 0.012 * bump(u, 0.79, 0.04)
+		r.rot += Vector3(0.0, -0.05, -0.06) * bump(u, 0.79, 0.04)
+	r.hand = (r.hand as Vector3).lerp(rack + tug, span(u, 0.60, 0.69)).lerp(home, span(u, 0.83, 0.95))
 	r.pos.z += 0.014 * pulled - 0.02 * bump(u, 0.815, 0.03)
-	r.rot.z += 0.14 * span(u, 0.58, 0.68) * (1.0 - span(u, 0.84, 0.95))
+	var over := span(u, 0.58, 0.68) * (1.0 - span(u, 0.84, 0.95))
+	r.rot.z += 0.14 * over
+	if pistol or id == "mac10": r.pos.y -= 0.07 * over          # the arm that reaches over it must not hide what you look at
 	return r
 
 # --- blades -------------------------------------------------------------------------
@@ -86,8 +100,8 @@ static func _keys(w: Dictionary, heavy: bool, side: float) -> Array:
 				[hit * 0.62, Vector3(0.22, -0.01, -0.45), Vector3(0.28, 0.93, 0.22), Vector3(-0.1, 0.25, -0.95)],
 				[hit * 0.86, Vector3(0.24, 0.02, -0.43), Vector3(0.38, 0.86, 0.34), Vector3(-0.1, 0.35, -0.93)],
 				[hit, Vector3(0.06, -0.09, -0.57), Vector3(-0.12, 0.45, -0.88), Vector3(-0.35, -0.85, -0.4)],
-				[hit + 0.07, Vector3(-0.06, -0.19, -0.52), Vector3(-0.64, -0.22, -0.73), Vector3(-0.3, -0.9, 0.3)],
-				[hit + 0.30, Vector3(-0.07, -0.20, -0.50), Vector3(-0.68, -0.28, -0.67), Vector3(-0.3, -0.9, 0.3)],
+				[hit + 0.07, Vector3(-0.08, -0.22, -0.52), Vector3(-0.64, -0.18, -0.75), Vector3(0.18, -0.98, 0.08)],
+				[hit + 0.30, Vector3(-0.10, -0.235, -0.50), Vector3(-0.70, -0.22, -0.67), Vector3(0.21, -0.97, 0.10)],
 				[all] + rest]
 		if side > 0.0:
 			return [[0.0] + rest,
@@ -113,12 +127,12 @@ static func _keys(w: Dictionary, heavy: bool, side: float) -> Array:
 		return [[0.0] + stay,
 			[hit * 0.55, Vector3(0.28, -0.08, -0.43), Vector3(0.35, 0.65, -0.67), Vector3(-0.8, 0.1, -0.5)],
 			[hit, Vector3(0.07, -0.13, -0.55), Vector3(-0.35, 0.40, -0.85), Vector3(-0.95, -0.2, 0.2)],
-			[hit + 0.08, Vector3(-0.13, -0.17, -0.47), Vector3(-0.90, 0.15, -0.42), Vector3(-0.4, -0.5, 0.75)],
+			[hit + 0.08, Vector3(-0.13, -0.17, -0.47), Vector3(-0.90, 0.15, -0.42), Vector3(0.2, -0.7, -0.7)],
 			[all] + stay]
 	return [[0.0] + stay,
 		[hit * 0.55, Vector3(-0.11, -0.10, -0.47), Vector3(-0.85, 0.45, -0.28), Vector3(0.5, 0.3, -0.8)],
 		[hit, Vector3(0.06, -0.13, -0.55), Vector3(-0.10, 0.45, -0.89), Vector3(0.95, -0.25, 0.0)],
-		[hit + 0.08, Vector3(0.25, -0.16, -0.47), Vector3(0.60, 0.35, -0.72), Vector3(0.6, -0.5, 0.6)],
+		[hit + 0.08, Vector3(0.25, -0.16, -0.47), Vector3(0.60, 0.35, -0.72), Vector3(-0.16, -0.83, -0.53)],
 		[all] + stay]
 
 static func _frame(k: Array) -> Transform3D:

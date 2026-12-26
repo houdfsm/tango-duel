@@ -26,7 +26,7 @@ const RULES := [
 	{name = "SILLY RUN", desc = "Everyone forgot how legs work.", silly = true, speed = 1.1},
 	{name = "TOO MUCH SUGAR", desc = "The whole world runs faster.", time = 1.3},
 	{name = "SHOTGUN TRAMPOLINE", desc = "Shotguns and very bouncy shoes.", only = ["shotgun"], grav = 0.6, jump = 1.5},
-	{name = "DANCE FEVER", desc = "Dancing heals you. Yes, really. Press T.", heal = 22.0},
+	{name = "DANCE FEVER", desc = "Emotes heal you. Yes, really. Hold T and pick one.", heal = 22.0},
 	{name = "HOT POTATO", desc = "Pistols, and a new grenade every 3 seconds.", only = ["m1911"], potato = true},
 	{name = "SNIPERS ON THE MOON", desc = "One shot, one long jump.", only = ["m700"], grav = 0.35},
 ]

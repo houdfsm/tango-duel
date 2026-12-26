@@ -38,6 +38,7 @@ var _lens: ShaderMaterial
 var _beat := 0.0
 var _range := 0.0
 var map: MiniMap
+var wheel: Wheel
 var _paid := 0
 var _paid_t := 0.0
 
@@ -57,6 +58,9 @@ func _ready() -> void:
 	map.m = m
 	map.p = p
 	add_child(map)
+	wheel = Wheel.new()
+	wheel.p = p
+	add_child(wheel)
 	if m.purses.has(p):
 		m.purses[p].paid.connect(func(n: int) -> void:
 			_paid = n if _paid_t <= 0.0 else _paid + n
@@ -181,7 +185,7 @@ func _draw() -> void:
 		_edge(Color(0.1, 0.5, 1.0, blue * 0.35))
 	if p.scoped:
 		_scope(c, s)
-	elif not p.dead and p.dancing < 0:
+	elif not p.dead and p.dancing < 0 and not p.wheel:
 		_cross(c)
 	_friends()
 	_danger(c)
@@ -207,7 +211,7 @@ func _draw() -> void:
 	_shop_hint(s, c)
 	if p.dancing >= 0:
 		_vitals(s)
-		_dances(s)
+		_dance(s)
 	elif not p.dead:
 		_vitals(s)
 		_ammo(s)
@@ -299,18 +303,12 @@ func _shocked(c: Vector2) -> void:
 	txt(fb, at + Vector2(34, 2), "PARALYZED", 26, BLUE)
 	txt(fs, at + Vector2(35, 20), "YOU CAN ONLY LOOK AROUND", 14, Color(W, 0.8))
 
-## The list of moves while you dance.
-func _dances(s: Vector2) -> void:
-	var y := s.y - 300.0
-	txt(fb, Vector2(s.x - 40, y - 10), "DANCE", 30, Color("c77dff"), 2)
-	for i in Fighter.DANCES.size():
-		var on := i == p.dancing
-		y += 26
-		if on:
-			_skew(Rect2(s.x - 220, y - 18, 190, 24), Color(0.78, 0.49, 1.0, 0.3), 5.0)
-		txt(fs, Vector2(s.x - 66, y), Fighter.DANCES[i][1], 18, W if on else Color(0.7, 0.74, 0.8), 2)
-		txt(fb, Vector2(s.x - 38, y), str(i + 1), 18, ORG, 2)
-	txt(fs, Vector2(s.x - 40, y + 30), "MOVE OR SHOOT TO STOP", 14, Color(W, 0.6), 2)
+## What you are doing and how to change or stop it.
+func _dance(s: Vector2) -> void:
+	var y := s.y - 92.0
+	txt(fb, Vector2(s.x - 40, y), Fighter.DANCES[p.dancing][1], 30, Color("c9a6ff"), 2)
+	txt(fs, Vector2(s.x - 40, y + 24), "HOLD %s FOR ALL EMOTES" % Game.key_label("dance"), 15, Color(W, 0.85), 2)
+	txt(fs, Vector2(s.x - 40, y + 44), "MOVE OR SHOOT TO STOP", 14, Color(W, 0.6), 2)
 
 ## The crosshairs to choose from in the settings, which draw them with this as well.
 static func crosshair(on: CanvasItem, c: Vector2, kind: int, a := 1.0) -> void:

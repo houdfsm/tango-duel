@@ -5,10 +5,15 @@ Work by other people that is used in this game
 Characters and motion-captured animations
   Microsoft Rocketbox Avatar Library - https://github.com/microsoft/Microsoft-Rocketbox
   Used under the MIT License (full text at the end of this file).
-  Changes: textures resized and repacked, animations trimmed to loops.
-  MARLO, EL CHICO, CLAVICLE and MEWTIFUL are people from this library with a new face shape, new colours, and their own
-  hats, glasses, crowns and jewellery. CAPPUCCINA uses the arms and shoulders of one of them.
-  Everything else about CAPPUCCINA, and all of TRIPLE T, TRALALERO and CHIMPANZINI, was modelled for this game (tools/people).
+  Changes: textures repainted, resized and repacked, animations trimmed to loops.
+  Four fighters are people from this library with another face shape, repainted skin, hair and clothes, and their own
+  curls, glasses, crowns and jewellery:
+    MARLO     Male_Adult_01
+    EL CHICO  Business_Male_06
+    CLAVICLE  Male_Adult_03 with the head of Male_Adult_11
+    MEWTIFUL  Business_Male_05
+  TRIPLE T, CAPPUCCINA, TRALALERO and CHIMPANZINI, the arms you see from your own eyes and the mewing emote were made
+  for this game (tools/people, tools/hands, scripts/mew.gd). They only share the skeleton of the library.
   The fighters are jokes about internet culture. They are not real people, and nobody named here has anything to do with this game.
 
 Weapons (all CC0 1.0, public domain)

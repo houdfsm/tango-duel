@@ -1,127 +1,148 @@
-"""TRALALERO: a shark on three legs in blue sneakers. The third one serves as his tail."""
+"""TRALALERO: a shark on three legs in sky-blue running shoes."""
 import numpy as np
 from kit import *
 from parts import *
 
 NAME = "tralalero"
-EYE = np.array([0.070, -0.128, 1.757]); ER = 0.035; LOOK = np.array([0.40, -0.91, 0.02])
-SKULL = curve([(0, 0.060, 1.590), (0, -0.020, 1.690), (0, -0.110, 1.722), (0, -0.190, 1.731), (0, -0.255, 1.733), (0, -0.312, 1.730)], [0.116, 0.122, 0.099, 0.067, 0.037, 0.012], 6)
-CHIN = curve([(0, 0.010, 1.590), (0, -0.090, 1.612), (0, -0.165, 1.624), (0, -0.205, 1.630)], [0.100, 0.076, 0.052, 0.026], 6)
-JAW = [(-0.058, 1.640), (-0.15, 1.676), (-0.30, 1.699), (-0.40, 1.70), (-0.40, 1.60), (-0.26, 1.640), (-0.15, 1.642)]        # y, z of the open mouth seen from the side
 SIDE = np.stack([V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)], 1)
+ER = 0.0215
+LINE = ([-0.40, -0.285, -0.255, -0.20, -0.12, -0.05, 0.10], [1.664, 1.660, 1.662, 1.662, 1.650, 1.627, 1.60])          # the mouth from the side: y, z
+
+
+def wide(p, k): return Prim(lambda q: p.f(q * V(1 / k, 1, 1)), p.lo * [k, 1, 1], p.hi * [k, 1, 1])
+
+
+SKULL = wide(curve([(0, 0.052, 1.440), (0, 0.046, 1.560), (0, 0.000, 1.664), (0, -0.090, 1.713), (0, -0.190, 1.725), (0, -0.285, 1.724), (0, -0.365, 1.717), (0, -0.402, 1.712)], [0.135, 0.128, 0.118, 0.1005, 0.0790, 0.0535, 0.0300, 0.0140], 10), 1.12)
+CHIN = wide(curve([(0, 0.020, 1.480), (0, -0.050, 1.560), (0, -0.130, 1.618), (0, -0.205, 1.648), (0, -0.245, 1.658)], [0.120, 0.099, 0.070, 0.041, 0.022], 10), 1.14)
+
+
+def white(q):
+	"""Centimetres inside the white underside: snout, throat and belly."""
+	x, y, z = q[..., 0], q[..., 1], q[..., 2]
+	head = np.interp(y, [-0.42, -0.36, -0.28, -0.20, -0.10, 0.00, 0.06], [1.706, 1.704, 1.704, 1.697, 1.672, 1.600, 1.470]) - z
+	y0 = np.interp(z, [0.80, 0.95, 1.33, 1.47, 1.56], [-0.050, -0.052, -0.050, -0.020, 0.030]); c = np.interp(z, [0.95, 1.33, 1.50], [5.0, 3.4, 0.4])
+	belly = np.minimum(-(y - y0 + c * x * x), z - 0.800)
+	return np.where(z > 1.56, head, np.where(z < 1.48, belly, belly + (head - belly) * np.clip((z - 1.48) / 0.08, 0, 1))) * 100
+
+
+def gills(q):
+	"""Five slits behind the head: 0..1."""
+	y, z = q[..., 1], q[..., 2]; out = 0
+	for i in range(5): out = np.maximum(out, np.exp(-((y - (-0.052 + i * 0.0215) - 2.2 * (z - 1.605) ** 2 - 0.10 * (z - 1.605)) / 0.0026) ** 2) * np.clip((0.056 - 0.004 * abs(i - 2) - np.abs(z - 1.603)) / 0.006, 0, 1))
+	return out * np.clip((np.abs(q[..., 0]) - 0.080) / 0.012, 0, 1)
 
 
 def shoe(b, s, H, R, m=0):
-	"""Sneaker: H = middle of the heel on the ground, R = axes (across, forward, up)."""
-	at = lambda x, y, z: H + R @ np.array([x, y, z])
-	up = R[:, 2].astype(np.float32); h = H.astype(np.float32)
-	last = curve([at(0, 0.0, 0.050), at(m * 0.004, 0.075, 0.052), at(m * 0.008, 0.150, 0.046), at(m * 0.006, 0.205, 0.042)], [0.047, 0.047, 0.051, 0.043], 6)
-	foot = "foot" + s if s in "LR" else "tail"
-	b.add(last, "shoe" + s, 0.01)
-	b.add(limb([at(0, 0.010, 0.07), at(0, 0.012, 0.155)], [0.050, 0.047]), "shoe" + s, 0.03)
-	b.add(ring(at(0, 0.012, 0.158), 0.040, 0.0125, R), "shoe" + s, 0.012)
-	b.add(Prim(lambda q: smax(last.f(q) - 0.0075, np.abs((q - h) @ up - 0.014) - 0.0215, 0.006), last.lo - 0.02, last.hi + 0.02), "sole" + s, 0.0)
-	b.add(limb([at(0, 0.060, 0.135), at(0, 0.052, 0.185)], [0.021, 0.019]), "shoe" + s, 0.008)        # tongue
-	for i in range(5): b.add(limb([at(-0.024, 0.070 + i * 0.019, 0.110 - i * 0.0065), at(0, 0.075 + i * 0.019, 0.1175 - i * 0.0080), at(0.024, 0.070 + i * 0.019, 0.110 - i * 0.0065)], [0.0036, 0.0040, 0.0036]), "lace" + s, 0.0)
-	return at
+	"""Running shoe: H = middle of the heel on the ground, R = axes (across, forward, up)."""
+	at = lambda x, y, z: H + R @ np.array([x, y, z]); RR = R.astype(np.float32); h = H.astype(np.float32)
+	up = union([ball(at(0, 0.012, 0.064), [0.0385, 0.050, 0.052], RR), ball(at(m * 0.001, 0.080, 0.056), [0.0425, 0.074, 0.045], RR), ball(at(m * 0.005, 0.158, 0.042), [0.0470, 0.073, 0.034], RR), ball(at(m * 0.003, 0.205, 0.036), [0.0390, 0.040, 0.025], RR)], 0.030)
+	b.add(up, "shoe" + s, 0.0)
+	b.add(limb([at(0, 0.014, 0.075), at(0, 0.018, 0.124)], [0.0435, 0.0415]), "shoe" + s, 0.022); b.add(ring(at(0, 0.018, 0.127), 0.0395, 0.0085, RR), "shoe" + s, 0.008)
+	b.add(curve([at(0, 0.128, 0.083), at(0, 0.088, 0.108), at(0, 0.062, 0.142), at(0, 0.056, 0.160)], [0.0190, 0.0215, 0.0195, 0.0130]), "shoe" + s, 0.009)        # tongue
+	out = [(-0.034, -0.030), (0, -0.046), (0.034, -0.030), (0.0415, 0.010), (0.0400, 0.070), (0.0460 + m * 0.004, 0.130), (0.0470 + m * 0.004, 0.175), (0.0375 + m * 0.003, 0.222), (m * 0.004, 0.252), (-0.0375 + m * 0.003, 0.222), (-0.0470 + m * 0.004, 0.175), (-0.0460 + m * 0.004, 0.130), (-0.0400, 0.070), (-0.0415, 0.010)]
+	P = np.array(out); fine = []
+	for i in range(len(P)):
+		a, c, d, e = P[i - 1], P[i], P[(i + 1) % len(P)], P[(i + 2) % len(P)]
+		for t in (0, 0.25, 0.5, 0.75): fine.append(0.5 * (2 * c + (d - a) * t + (2 * a - 5 * c + 4 * d - e) * t * t + (3 * c - a - 3 * d + e) * t ** 3))
+	S = slab(h, RR, fine, 0.06, 0.0); w = np.array(fine, np.float32)
+	def sole(q):
+		l = (q - h) @ RR; bottom = 0.030 * np.clip((l[..., 1] - 0.150) / 0.10, 0, 1) ** 2 + 0.010 * np.clip((-0.012 - l[..., 1]) / 0.035, 0, 1) ** 2; high = 0.034 - 0.010 * np.clip((l[..., 1] - 0.02) / 0.12, 0, 1) + bottom * 0.75
+		return smax(smax(poly(l[..., :2], w) + 0.003, l[..., 2] - high, 0.010), bottom - l[..., 2], 0.004)
+	b.add(Prim(sole, S.lo - 0.01, S.hi + 0.01), "sole" + s, 0.0)
+	for i in range(5):
+		y, z = 0.070 + i * 0.0185, 0.1165 - i * 0.0093; wd = 0.0215 + i * 0.0010
+		for d in (-1, 1): b.add(limb([at(-d * wd, y, z - 0.0055), at(0, y + 0.007, z + 0.0055), at(d * wd, y + 0.013, z - 0.0085)], [0.0030, 0.0033, 0.0030]), "lace" + s, 0.0)
+	for d in (-1, 1): b.add(curve([at(0, 0.066, 0.124), at(d * 0.020, 0.074, 0.134), at(d * 0.030, 0.092, 0.120), at(d * 0.010, 0.080, 0.122)], [0.0028] * 4), "lace" + s, 0.0)
 
 
 def build(quick):
+	bone("XTail0", "Pelvis", (0, 0.165, 0.925)); bone("XTail1", "XTail0", (0, 0.365, 0.800)); B["XTail2"] = np.array([0, 0.600, 0.800])
+	bone("XLeg0", "Pelvis", (0, 0.140, 0.860)); bone("XLeg1", "XLeg0", (0, 0.118, 0.480)); bone("XLeg2", "XLeg1", (0, 0.200, 0.100)); B["XLeg3"] = np.array([0, 0.05, 0.03])
+	CHAINS["tail"] = ["Pelvis", "XTail0", "XTail1"]; CHAINS["legT"] = ["XLeg0", "XLeg1", "XLeg2"]; CHAINS["footT"] = ["XLeg1", "XLeg2"]
 	b = Body()
-	b.add(ball((0, 0.006, 1.315), [0.182, 0.132, 0.165]), "torso", 0.04); b.add(ball((0, 0.000, 1.095), [0.150, 0.122, 0.175]), "torso", 0.06); b.add(ball((0, 0.008, 0.935), [0.152, 0.120, 0.105]), "torso", 0.05)
+	# a barrel of a body, thick neck, long snout
+	b.add(curve([(0, 0.012, 0.915), (0, -0.004, 1.060), (0, -0.002, 1.210), (0, 0.014, 1.340), (0, 0.034, 1.440)], [0.139, 0.155, 0.164, 0.162, 0.137]), "torso", 0.02)
+	for m in (1, -1): b.add(limb([(m * 0.05, 0.030, 1.440), (m * 0.165, 0.028, 1.418)], [0.090, 0.064]), "torso", 0.06)
+	head = union([SKULL, CHIN], 0.020); b.add(head, "head", 0.045)
+	for m in (1, -1): b.add(curve([(m * 0.050, -0.262, 1.750), (m * 0.074, -0.205, 1.768), (m * 0.092, -0.135, 1.776)], [0.010, 0.014, 0.012]), "head", 0.030)      # a hard brow
+	b.add(Prim(lambda q: 0.0036 * gills(q), (-0.17, -0.10, 1.53), (0.17, 0.10, 1.68)), "", 0, "~")
+	slit = Prim(lambda q: np.maximum(np.maximum(np.abs(q[..., 2] - np.interp(q[..., 1], *LINE)) - 0.0030, -head.f(q) - 0.013), np.maximum(-0.285 - q[..., 1], q[..., 1] + 0.052)), (-0.14, -0.295, 1.61), (0.14, -0.04, 1.69))
+	for m in (1, -1): b.add(ball((m * 0.108, -0.052, 1.626), [0.010, 0.012, 0.010]), "head", 0.014)                                    # corner of the mouth
+	b.add(slit, "", 0.004, "-")
 	for m in (1, -1):
-		b.add(ball((m * 0.075, -0.075, 1.345), [0.080, 0.052, 0.062], rot(0, m * 14, 0)), "torso", 0.03)                       # chest
-		b.add(limb([(m * 0.05, 0.03, 1.50), (m * 0.16, 0.03, 1.440)], [0.070, 0.060]), "torso", 0.05)
-		for i in range(3): b.add(ball((m * 0.034, -0.112 + 0.004 * i, 1.215 - i * 0.062), [0.031, 0.018, 0.026]), "torso", 0.016)      # it is hard work, three legs
-	b.add(limb([(0, 0.025, 1.40), (0, 0.030, 1.58)], [0.118, 0.120]), "torso", 0.05)
-	b.add(SKULL, "head", 0.045); b.add(CHIN, "head", 0.03)
-	mouth = slab((0, 0, 0), SIDE, JAW, 0.25, 0.004); b.add(mouth, "", 0.006, "-")
-	b.add(limb([(0, -0.06, 1.628), (0, -0.115, 1.640), (0, -0.160, 1.646)], [0.040, 0.034, 0.021]), "tongue", 0.004)
-	b.add(ball((0, -0.045, 1.655), [0.085, 0.040, 0.030]), "throat", 0.0)
+		b.add(ball((m * 0.034, -0.338, 1.7065), [0.0050, 0.0105, 0.0085], rot(0, m * 30, m * 18)), "", 0.004, "-"); b.add(ball((m * 0.031, -0.347, 1.709), [0.0055, 0.0060, 0.0080]), "head", 0.004)
+	eyes = {}
 	for m in (1, -1):
-		e = EYE * [m, 1, 1]; lid = ball(e, ER + 0.0055); t = np.array([m * 0.42, 0.10, 1.0]); t = (t / np.linalg.norm(t)).astype(np.float32)
-		b.add(Prim(lambda q, l=lid, e=e.astype(np.float32), t=t: smax(l.f(q), -((q - e) @ t - 0.0145), 0.004), lid.lo, lid.hi), "lid", 0.014)
-		low = np.array([m * 0.2, 0.2, -1.0]); low = (low / np.linalg.norm(low)).astype(np.float32); b.add(Prim(lambda q, l=lid, e=e.astype(np.float32), t=low: smax(l.f(q), -((q - e) @ t - 0.024), 0.004), lid.lo, lid.hi), "head", 0.010)
-		b.add(curve([(m * 0.026, -0.180, 1.778), (m * 0.062, -0.145, 1.796), (m * 0.086, -0.085, 1.796)], [0.009, 0.014, 0.010]), "head", 0.030)
-		b.add(ball((m * 0.030, -0.252, 1.748), [0.0065, 0.009, 0.0045]), "", 0.004, "-")
-	fin = [(0.06, 1.545), (0.135, 1.555), (0.205, 1.520), (0.262, 1.445), (0.285, 1.360), (0.240, 1.375), (0.185, 1.350), (0.145, 1.290), (0.05, 1.21)]
-	b.add(slab((0, 0, 0), SIDE, fin, 0.013, 0.011), "fin", 0.028)
+		o = np.array([m * 0.30, -0.222, 1.7385], np.float32); t = np.arange(0, 0.3, 0.001, dtype=np.float32); d = b.at(o + t[:, None] * V(-m, 0.10, 0)); i = int(np.argmax(d < 0)); e = o + t[i] * V(-m, 0.10, 0) + V(-m * 0.0125, 0, 0); eyes[m] = e
+		lids(b, e, ER, almond(e, (m * 1.0, -0.42, 0.02), 62, 44, 47, m * 6), 0.0042, "lid", 0.010)
+	# fins: a big one on the back, a small one above the tail
+	b.add(slab((0, 0, 0), SIDE, [(0.060, 1.690), (0.140, 1.735), (0.225, 1.762), (0.300, 1.768), (0.352, 1.752), (0.300, 1.700), (0.255, 1.630), (0.225, 1.550), (0.205, 1.470), (0.160, 1.410), (0.06, 1.38)], 0.0145, 0.0135), "fin", 0.030)
+	b.add(curve([(0, 0.075, 0.985), (0, 0.170, 0.905), (0, 0.285, 0.828), (0, 0.400, 0.790), (0, 0.520, 0.796), (0, 0.585, 0.820)], [0.112, 0.088, 0.064, 0.046, 0.032, 0.022]), "tail", 0.06)
+	b.add(slab((0, 0, 0), SIDE, [(0.500, 0.795), (0.560, 0.850), (0.628, 0.955), (0.690, 1.060), (0.748, 1.128), (0.735, 1.030), (0.700, 0.930), (0.655, 0.850), (0.640, 0.800), (0.662, 0.735), (0.700, 0.665), (0.640, 0.690), (0.575, 0.745)], 0.0120, 0.0110), "tail", 0.022)
+	b.add(slab((0, 0, 0), SIDE, [(0.250, 0.880), (0.330, 0.945), (0.372, 0.955), (0.362, 0.905), (0.380, 0.830), (0.30, 0.80)], 0.0085, 0.0075), "tail", 0.014)
 	for s, m in (("L", 1), ("R", -1)):
 		A, F, H = B[s + " UpperArm"], B[s + " Forearm"], B[s + " Hand"]
-		b.add(ball(A + [m * 0.004, 0, -0.004], [0.070, 0.068, 0.070]), "arm" + s, 0.045)
-		b.add(curve([A, A * 0.55 + F * 0.45 + [0, -0.004, 0], F], [0.060, 0.056, 0.044]), "arm" + s, 0.035); b.add(ball(A * 0.55 + F * 0.45 + [0, -0.024, 0.0], [0.036, 0.034, 0.050], rot(0, -m * 46, 0)), "arm" + s, 0.03)
-		b.add(curve([F, F * 0.68 + H * 0.32, H], [0.044, 0.049, 0.029]), "arm" + s, 0.02)
+		b.add(ball(A + [-m * 0.004, 0, -0.002], [0.063, 0.062, 0.063]), "arm" + s, 0.055)
+		b.add(curve([A, A * 0.5 + F * 0.5, F], [0.0600, 0.0520, 0.0420]), "arm" + s, 0.035)
+		b.add(curve([F, F * 0.70 + H * 0.30, F * 0.3 + H * 0.7, H], [0.0420, 0.0430, 0.0325, 0.0265]), "arm" + s, 0.02)
 		o = F * 0.62 + H * 0.38; ax = (H - F) / np.linalg.norm(H - F); back = np.array([0, 1.0, 0]) - ax * ax[1]; back /= np.linalg.norm(back); Rf = np.stack([ax, back, np.cross(ax, back)], 1).astype(np.float32)
-		b.add(slab(o, Rf, [(-0.085, 0.0), (-0.055, 0.052), (-0.015, 0.092), (0.030, 0.112), (0.018, 0.075), (0.030, 0.040), (0.070, 0.0)], 0.0075, 0.006), "fin", 0.018)
-		hand(b, s, 1.06, 0.027)
+		b.add(slab(o, Rf, [(-0.095, 0.0), (-0.060, 0.050), (-0.015, 0.084), (0.034, 0.100), (0.022, 0.066), (0.034, 0.034), (0.070, 0.0)], 0.0080, 0.0070), "fin", 0.020)
+		hand(b, s, 1.04, 0.0265, bony=0.7)
 		T, K, O = B[s + " Thigh"], B[s + " Calf"], B[s + " Foot"]
-		b.add(curve([T + [0, 0.008, -0.01], T * 0.62 + K * 0.38, K + [0, -0.002, 0.01], K * 0.74 + O * 0.26 + [0, 0.014, 0], O + [0, 0, 0.09]], [0.092, 0.081, 0.057, 0.061, 0.043]), "leg" + s, 0.035)
-		x = O[0]; a = math.radians(14 * m); shoe(b, s, np.array([x, 0.036, 0.0]), np.array([[math.cos(a), math.sin(a), 0], [math.sin(a), -math.cos(a), 0], [0, 0, 1]], np.float32), m)
+		b.add(curve([T + [0, 0.008, -0.01], T * 0.60 + K * 0.40, K + [0, -0.002, 0.01], K * 0.70 + O * 0.30 + [0, 0.012, 0], K * 0.25 + O * 0.75 + [0, 0.004, 0], O + [0, 0, 0.025]], [0.093, 0.0785, 0.0590, 0.0570, 0.0420, 0.0370]), "leg" + s, 0.04)
+		a = math.radians(9 * m); shoe(b, s, np.array([O[0], 0.034, 0.0]), np.array([[math.cos(a), math.sin(a), 0], [math.sin(a), -math.cos(a), 0], [0, 0, 1]], np.float32), m)
 	# the third leg
-	b.add(curve([(0, 0.075, 0.955), (0, 0.165, 0.850), (0, 0.215, 0.715), (0, 0.222, 0.580), (0, 0.262, 0.440)], [0.092, 0.072, 0.056, 0.052, 0.043]), "tail", 0.05)
-	c, q = math.cos(math.radians(35)), math.sin(math.radians(35)); shoe(b, "T", np.array([0, 0.350, 0.305]), np.array([[1, 0, 0], [0, -c, -q], [0, -q, c]], np.float32), 0)
-	b.add(Prim(lambda q: -q[..., 2], (-1, -1, -0.2), (1, 1, 0.012)), "", 0.004, "&")
-	v, f = b.mesh(0.0045 if quick else 0.0030)
+	T, K, O = B["XLeg0"], B["XLeg1"], B["XLeg2"]
+	b.add(curve([T + [0, -0.01, 0.03], T * 0.55 + K * 0.45, K, K * 0.70 + O * 0.30 + [0, 0.010, 0], K * 0.25 + O * 0.75, O + [0, 0, 0.025]], [0.088, 0.0690, 0.0540, 0.0520, 0.0400, 0.0365]), "legT", 0.05)
+	shoe(b, "T", np.array([0, 0.219, 0.0]), np.array([[1, 0, 0], [0, -1, 0], [0, 0, 1]], np.float32))
+	floor(b)
+	v, f = b.mesh(0.0042 if quick else 0.0028)
 
 	def skin(p):
-		x, y, z = p.axis(0), p.axis(1), p.axis(2); ax = p.math("ABSOLUTE", x); n = p.noise(9, 4); fine = p.noise(230, 3); spots = p.noise(22, 3, 0.6)
-		blue = p.mix(p.ramp(n, [(0.3, 0.0), (0.7, 1.0)]), "2f5674", "4f82a6"); blue = p.mix(p.ramp(spots, [(0.56, 0.0), (0.70, 0.55)]), blue, "213f57"); white = p.mix(n, "dfe6e6", "f4f6f2")
-		wob = p.mul(p.math("SUBTRACT", p.noise(14, 3), 0.5), 0.05)
-		# white: belly, throat, lower jaw, underside of the snout, palms
-		belly = p.math("ADD", y, p.add(p.mul(p.mul(ax, ax), 3.4), wob)); belly = p.mul(p.step(belly, -0.030, -0.052), p.mul(p.step(z, 0.86, 0.90), p.step(z, 1.50, 1.44))); body = p.math("MAXIMUM", p.step(p.attr("torso"), -14, -2), p.step(z, 1.48, 1.52)); belly = p.mul(belly, body)
-		chin = p.mul(p.step(p.add(p.add(z, p.mul(y, 0.10)), p.mul(wob, 0.5)), 1.672, 1.655), p.mul(p.step(z, 1.40, 1.46), p.step(p.add(p.add(y, p.mul(p.math("SUBTRACT", z, 1.52), 0.62)), p.mul(wob, 0.7)), 0.050, 0.020))); chin = p.mul(chin, p.math("MAXIMUM", p.step(p.attr("head"), -40, -6), p.step(p.attr("torso"), -14, -2)))
-		w = p.math("MAXIMUM", belly, chin); hands = p.math("MAXIMUM", p.math("MAXIMUM", p.step(p.attr("handL"), -3, 3), p.step(p.attr("handR"), -3, 3)), p.math("MAXIMUM", p.step(p.attr("fingerL"), -3, 3), p.step(p.attr("fingerR"), -3, 3)))
-		nor = p.node("SeparateXYZ", {0: p.node("NewGeometry").outputs["Normal"]}); palm = p.mul(hands, p.step(p.math("MULTIPLY", nor.outputs[0], p.math("SIGN", x)), -0.15, -0.6)); w = p.math("MAXIMUM", w, palm)
-		col = p.mix(w, blue, white); h = p.add(p.mul(fine, 0.00035), p.mul(spots, 0.0008)); rough = p.mixf(w, 0.34, 0.42)
-		# gills
-		g = p.math("FRACT", p.math("DIVIDE", p.add(p.add(y, 0.5), p.mul(p.math("POWER", p.math("SUBTRACT", z, 1.550), 2), 5.0)), 0.021)); slit = p.mul(p.step(p.math("ABSOLUTE", p.math("SUBTRACT", g, 0.5)), 0.13, 0.04), p.mul(p.mul(p.step(y, -0.036, -0.030), p.step(y, 0.050, 0.044)), p.mul(p.step(p.math("ABSOLUTE", p.math("SUBTRACT", z, 1.552)), 0.036, 0.029), p.step(ax, 0.085, 0.092)))); col = p.mix(slit, col, "1a1014"); h = p.add(h, p.mul(slit, -0.004))
-		tip = p.step(p.attr("fin"), -3, 6); col = p.mix(p.mul(tip, 0.45), col, "203c53")
-		# mouth
-		mo = p.step(p.attr("mouth"), -0.4, 0.5); gum = p.mix(p.noise(40, 2), "7c1f26", "a83a3f"); deep = p.step(y, -0.10, -0.05); gum = p.mix(deep, gum, "2a0709"); col = p.mix(mo, col, gum); rough = p.mixf(mo, rough, 0.25); t = p.math("MAXIMUM", p.step(p.attr("tongue"), -0.2, 0.3), 0.0); col = p.mix(t, col, p.mix(p.noise(120, 2), "b8525a", "d98287")); th = p.step(p.attr("throat"), -0.2, 0.3); col = p.mix(th, col, "240608"); rough = p.mixf(t, rough, 0.28)
-		# sneakers
+		x, y, z = p.axis(0), p.axis(1), p.axis(2); ax = p.math("ABSOLUTE", x); n = p.noise(7, 4); fine = p.noise(420, 2); spots = p.noise(26, 3, 0.6); streak = p.noise(1.0, 4, 0.6, p.pos((38, 14, 9)))
+		grey = p.mix(p.ramp(n, [(0.3, 0.0), (0.7, 1.0)]), "46545f", "66747e"); grey = p.mix(p.ramp(streak, [(0.45, 0.0), (0.75, 0.45)]), grey, "33404a"); grey = p.mix(p.ramp(spots, [(0.58, 0.0), (0.72, 0.35)]), grey, "7f8a90"); pale = p.mix(n, "d9d6cc", "f3f1ea")
+		wob = p.add(p.mul(p.math("SUBTRACT", p.noise(16, 3), 0.5), 3.2), p.mul(p.math("SUBTRACT", p.noise(70, 2), 0.5), 1.0)); w = p.step(p.add(p.attr("white"), wob), -0.7, 0.9)
+		legs = p.math("MAXIMUM", p.math("MAXIMUM", p.step(p.attr("legL"), -10, 2), p.step(p.attr("legR"), -10, 2)), p.math("MAXIMUM", p.math("MAXIMUM", p.step(p.attr("arm"), -8, 2), p.step(p.attr("legT"), -10, 2)), p.step(p.attr("tail"), -8, 2))); w = p.mul(w, p.math("SUBTRACT", 1.0, legs))
+		hands = p.math("MAXIMUM", p.step(p.attr("hand"), -3, 3), p.step(p.attr("finger"), -3, 3)); nor = p.node("SeparateXYZ", {0: p.node("NewGeometry").outputs["Normal"]}); palm = p.mul(hands, p.step(p.math("MULTIPLY", nor.outputs[0], p.math("SIGN", x)), -0.15, -0.6)); w = p.math("MAXIMUM", w, p.mul(palm, 0.75))
+		limbs = p.math("MAXIMUM", legs, hands); col = p.mix(p.mul(limbs, 0.35), grey, "2f3a43"); col = p.mix(w, col, pale); h = p.add(p.mul(fine, 0.00018), p.mul(spots, 0.0005)); rough = p.mixf(w, 0.33, 0.42)
+		tip = p.step(p.attr("fin"), 2, 14); col = p.mix(p.mul(tip, 0.35), col, "2a343c")
+		g = p.attr("gills"); col = p.mix(p.mul(g, 0.85), col, "1d2023")
+		fold = p.attr("fold"); col = p.mix(p.mul(fold, 0.35), col, "28323a"); h = p.add(h, p.mul(p.mul(fold, p.math("SINE", p.mul(p.attr("ring"), 3.0))), 0.0002)); nail = p.step(p.attr("nail"), -0.3, 0.3); col = p.mix(nail, col, "8d979c")
+		# mouth, nostrils, a dark ring around the eye
+		lip = p.step(p.attr("lip"), 5.0, 1.0); col = p.mix(p.mul(lip, 0.45), col, "8a6a5c"); mo = p.step(p.attr("mouth"), -1.0, 0.6); col = p.mix(mo, col, p.mix(p.noise(60, 2), "2b0f10", "541f20")); rough = p.mixf(mo, rough, 0.6)
+		nose = p.math("MINIMUM", p.dist((0.034, -0.338, 1.7055)), p.dist((-0.034, -0.338, 1.7055))); col = p.mix(p.step(nose, 0.0145, 0.0085), col, "0d0e10")
+		lid = p.step(p.attr("lid"), -0.5, 0.5); o = p.attr("open"); col = p.mix(p.mul(lid, p.step(o, 4.5, 1.0)), col, "14181b"); col = p.mix(p.mul(p.step(o, 16, 4), 0.4), col, "2a333a")
+		# shoes
 		for s in "LRT":
 			u = p.step(p.attr("shoe" + s), -0.4, 0.4); so = p.step(p.attr("sole" + s), -0.3, 0.3); la = p.step(p.attr("lace" + s), -0.2, 0.3)
 			lx, ly, lz = [p.node("VectorMath", {0: p.node("VectorMath", {0: p.pos(), 1: tuple(float(a) for a in SHOE[s][0])}, operation="SUBTRACT").outputs[0], 1: tuple(float(a) for a in SHOE[s][1][:, i])}, operation="DOT_PRODUCT").outputs["Value"] for i in range(3)]
-			mesh = p.cells(330); cl = p.mix(p.noise(60, 2), "0f4fc4", "2a78ea"); toe = p.step(ly, 0.150, 0.156); toe = p.math("MAXIMUM", toe, p.mul(p.step(ly, 0.028, 0.020), p.step(lz, 0.125, 0.119))); cl = p.mix(toe, cl, p.mix(p.noise(50, 2), "0b3a94", "134bb4"))
-			wave = p.math("SUBTRACT", lz, p.math("ADD", 0.066, p.mul(p.math("SINE", p.mul(ly, 62)), 0.011))); side = p.step(p.math("ABSOLUTE", lx), 0.026, 0.032); mark = p.mul(p.mul(p.step(p.math("ABSOLUTE", wave), 0.0078, 0.0062), side), p.mul(p.step(ly, 0.022, 0.027), p.step(ly, 0.140, 0.135))); cl = p.mix(mark, cl, "f6f8fa"); collar = p.step(lz, 0.146, 0.150); cl = p.mix(collar, cl, "f2f4f6")
-			seam = p.step(p.math("ABSOLUTE", p.math("SUBTRACT", ly, 0.153)), 0.0022, 0.0008); hs = p.add(p.mul(mesh, 0.0005), p.add(p.mul(seam, -0.0012), p.mul(mark, 0.0010)))
-			sc = p.mix(p.noise(30, 3), "dcdcd6", "f7f7f3"); line = p.step(p.math("ABSOLUTE", p.math("SUBTRACT", lz, 0.027)), 0.0014, 0.0004); sc = p.mix(line, sc, "2a78ea"); sc = p.mix(p.step(lz, 0.008, 0.003), sc, "77705f")
-			col = p.mix(u, col, cl); col = p.mix(so, col, sc); col = p.mix(la, col, "f4f5f7"); k = p.math("MAXIMUM", u, p.math("MAXIMUM", so, la)); rough = p.mixf(k, rough, 0.48); h = p.mixf(k, h, hs)
+			mesh = p.cells(420); cl = p.mix(p.step(ly, 0.02, 0.21), "1a7ecb", "3aa3e8"); cl = p.mix(p.mul(p.step(mesh, 0.45, 0.15), 0.35), cl, "0f5f9f"); alx = p.math("ABSOLUTE", lx)
+			toe = p.step(p.math("SUBTRACT", ly, p.mul(p.math("SUBTRACT", lz, 0.030), 0.55)), 0.222, 0.226); cl = p.mix(p.mul(toe, 0.9), cl, "15344f"); heel = p.mul(p.step(p.add(ly, p.mul(lz, 0.15)), 0.004, -0.001), p.step(lz, 0.120, 0.112)); cl = p.mix(p.mul(heel, 0.75), cl, "125f9c")
+			wave = p.math("SUBTRACT", lz, p.math("ADD", p.math("MULTIPLY_ADD", ly, -0.10, 0.072), p.mul(p.math("SINE", p.mul(p.math("SUBTRACT", ly, 0.020), 74)), 0.0085))); side = p.step(alx, 0.024, 0.029); thick = p.math("MULTIPLY_ADD", p.step(ly, 0.160, 0.040), 0.0040, 0.0036); mark = p.mul(p.mul(p.step(p.math("SUBTRACT", p.math("ABSOLUTE", wave), thick), 0.0008, -0.0006), side), p.mul(p.step(ly, 0.022, 0.026), p.step(ly, 0.168, 0.162))); cl = p.mix(mark, cl, "f7f9fb"); collar = p.step(lz, 0.128, 0.132); cl = p.mix(collar, cl, "12568e")
+			hs = p.add(p.mul(p.step(mesh, 0.45, 0.15), -0.0005), p.mul(mark, 0.0010)); sc = p.mix(p.noise(30, 3), "e4e6e6", "fafaf8"); line = p.step(p.math("ABSOLUTE", p.math("SUBTRACT", lz, 0.0185)), 0.0012, 0.0004); sc = p.mix(p.mul(line, 0.8), sc, "3aa3e8"); sc = p.mix(p.step(p.math("SUBTRACT", lz, p.mul(p.step(ly, 0.15, 0.25), 0.024)), 0.0065, 0.0035), sc, "1b2a36")
+			col = p.mix(u, col, cl); col = p.mix(so, col, sc); col = p.mix(la, col, "eef3f7"); k = p.math("MAXIMUM", u, p.math("MAXIMUM", so, la)); rough = p.mixf(k, rough, 0.5); h = p.mixf(k, h, hs)
 		return col, rough, 0.0, h
 	high = obj("shark", v, f, Paint("skin", skin).m)
-	masks(high, b, ["torso", "head", "fin", "handL", "handR", "fingerL", "fingerR", "tongue", "throat", "lid"] + [k + s for k in ("shoe", "sole", "lace") for s in "LRT"], {"mouth": mouth})
+	masks(high, b, ["torso", "head", "fin", "tail", "legL", "legR", "legT", "arm", "hand", "finger", "lid", "nail"] + [k + s for k in ("shoe", "sole", "lace") for s in "LRT"], {"mouth": slit}); creases(high)
+	attr(high, "white", np.clip(white(v), -30, 30)); attr(high, "gills", gills(v)); attr(high, "lip", np.where((v[:, 1] > -0.285) & (v[:, 1] < -0.048) & (v[:, 2] > 1.6), np.abs(v[:, 2] - np.interp(v[:, 1], *LINE)) * 1000, 30).astype(np.float32))
+	o = [almond(eyes[m], (m * 1.0, -0.42, 0.02), 62, 44, 47, m * 6)(v) for m in (1, -1)]; attr(high, "open", np.clip(np.minimum(o[0], o[1]) * 1000, -30, 30))
 	extra = []
 	for m, s in ((1, "L"), (-1, "R")):
-		extra.append((eye("eye" + s, EYE * [m, 1, 1], ER, LOOK * [m, 1, 1], Paint("eye" + s, eye_paint(tuple(EYE), tuple(LOOK * [0.80, 1, 1] + [0, 0, -0.02]), "1e6fae", "06131f", 0.46, 0.25)).m), "Head"))
-	# teeth along both jaws, set where the skin of the jaw is
-	enamel = Paint("teeth", lambda p: (p.mix(p.step(p.attr("along"), 0.0, 0.5), "cbb691", "f8f5ea"), 0.2, 0.0, None)); teeth = []
-	for body, zf, d, n, size in ((SKULL, lambda y: np.interp(-y, [0.058, 0.15, 0.30], [1.640, 1.676, 1.699]), -1, 17, 0.026), (CHIN, lambda y: np.interp(-y, [0.058, 0.15, 0.26], [1.640, 1.642, 1.640]), 1, 13, 0.022)):
-		for i in range(n):
-			a = math.radians(-104 + 208 * i / (n - 1)); dr = np.array([math.sin(a), -math.cos(a), 0]); o = np.array([0, -0.115, 0]); r = 0.0
-			while r < 0.2:
-				q = o + dr * r; q[2] = zf(q[1])
-				if body.f(np.array(q, np.float32)[None])[0] > -0.012: break
-				r += 0.001
-			big = size * (1.0 + 0.25 * math.cos(a) + (0.12 if i % 2 else -0.06)); q[2] -= d * 0.004; t = np.array([dr[1], -dr[0], 0]); w = big * 0.36
-			base = [q + t * w, q + dr * w * 0.45, q - t * w, q - dr * w * 0.45]; top = q + np.array([0, 0, d * big]) - dr * big * 0.12; mid = [q + (c - q) * 0.72 + np.array([0, 0, d * big * 0.45]) for c in base]
-			vs = np.array(base + mid + [top]); fs = [[j, (j + 1) % 4, (j + 1) % 4 + 4, j + 4] for j in range(4)] + [[j + 4, (j + 1) % 4 + 4, 8, 8] for j in range(4)]
-			if d < 0: fs = [x[::-1] for x in fs]
-			me = bpy.data.meshes.new("tooth"); me.from_pydata([tuple(x) for x in vs], [], [list(dict.fromkeys(x)) for x in fs]); me.update(); me.polygons.foreach_set("use_smooth", np.full(len(me.polygons), True)); ob = bpy.data.objects.new("tooth", me); bpy.context.scene.collection.objects.link(ob); me.materials.append(enamel.m); attr(ob, "along", [0] * 4 + [0.5] * 4 + [1]); teeth.append(ob)
-	extra.append((join("teeth", teeth), "Head"))
-	b2 = Body(); names = {"fin": None, "tongue": "head", "throat": "head", "lid": "head", "tail": "pelvis"}
+		extra.append((eye("eye" + s, eyes[m], ER, (m * 1.0, -0.42, 0.02), Paint("eye" + s, eye_paint(tuple(eyes[m]), (m * 0.86, -0.52, 0.02), "4d3b25", "120d08", 0.74, 0.42, "5a5650", 0.0, False, 0.17)).m, 14), "Head"))
+	b2 = Body(); names = {"lid": "head"}
 	for it in b.items:
 		if it[3] != "+": continue
 		t = it[1]
-		if t[:4] in ("shoe", "sole", "lace"): t = "pelvis" if t[4] == "T" else "foot" + t[4]
-		elif t == "fin": x = (it[0].lo[0] + it[0].hi[0]) / 2; t = "chest" if abs(x) < 0.1 else ("handL" if x > 0 else "handR"); t = {"handL": "armL", "handR": "armR"}.get(t, t)
+		if t[:4] in ("shoe", "sole", "lace"): t = "foot" + t[4]
+		elif t == "fin": x = (it[0].lo[0] + it[0].hi[0]) / 2; t = "chest" if abs(x) < 0.1 else ("armL" if x > 0 else "armR")
 		else: t = names.get(t, t)
 		b2.items.append((it[0], t, *it[2:]))
-	keep = lambda q: np.clip(np.where((q[:, 2] > 1.55) & (q[:, 1] < -0.02), 1.0, 0) + np.where(np.abs(q[:, 0]) > 0.52, 0.75, 0) + np.where(q[:, 2] < 0.19, 0.35, 0) + 0.12, 0, 1)
-	roomy = lambda o: np.where(np.abs(verts(o)[:, 0]) > 0.38, 1.5, np.where((verts(o)[:, 2] > 1.56) & (verts(o)[:, 1] < 0.0), 1.35, 0.9)) if o.name.startswith("shark") else 1.0
-	return dict(high=high, tris=9200, keep=keep, weigh=lambda q: weigh(q, b2, 0.012), extra=extra, roomy=roomy)
+	face = lambda q: (q[:, 2] > 1.58) & (q[:, 1] < 0.03)
+	keep = lambda q: np.clip(np.where(face(q), 0.9, 0) + np.where(np.abs(q[:, 0]) > 0.52, 0.75, 0) + np.where(q[:, 2] < 0.15, 0.55, 0) + 0.08, 0, 1)
+	roomy = lambda o: np.where(np.abs(verts(o)[:, 0]) > 0.38, 1.4, np.where(face(verts(o)), 1.35, 0.9)) if o.name.startswith("shark") else 1.0
+	return dict(high=high, tris=10500, keep=keep, weigh=lambda q: weigh(q, b2, 0.012), extra=extra, roomy=roomy, reach=0.007)
 
 
-SHOE = {}
+SHOE = {"T": (np.array([0, 0.219, 0.0]), np.array([[1, 0, 0], [0, -1, 0], [0, 0, 1.0]]))}
 for _s, _m in (("L", 1), ("R", -1)):
-	_a = math.radians(14 * _m); SHOE[_s] = (np.array([_m * 0.117, 0.036, 0.0]), np.array([[math.cos(_a), math.sin(_a), 0], [math.sin(_a), -math.cos(_a), 0], [0, 0, 1]]))
-_c, _q = math.cos(math.radians(35)), math.sin(math.radians(35)); SHOE["T"] = (np.array([0, 0.350, 0.305]), np.array([[1, 0, 0], [0, -_c, -_q], [0, -_q, _c]]))
+	_a = math.radians(9 * _m); SHOE[_s] = (np.array([_m * 0.117, 0.034, 0.0]), np.array([[math.cos(_a), math.sin(_a), 0], [math.sin(_a), -math.cos(_a), 0], [0, 0, 1]]))

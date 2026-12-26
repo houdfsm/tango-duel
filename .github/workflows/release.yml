@@ -35,10 +35,11 @@ jobs:
           mkdir -p build/TangoDuel
           "$G" --headless --path . --export-release Windows build/TangoDuel/TangoDuel.exe
           test "$(stat -c %s build/TangoDuel/TangoDuel.exe)" -gt 180000000
+          test -s build/TangoDuel/godot_iroh.dll   # online play needs it next to the exe
           cp THIRD_PARTY.txt build/TangoDuel/
           cd build && zip -qr TangoDuel-Windows.zip TangoDuel
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/TangoDuel-Windows.zip --title "Tango Duel ${GITHUB_REF_NAME#v}" --notes "Download **TangoDuel-Windows.zip**, extract it, and run **TangoDuel.exe**. Windows 10 or 11, 64-bit. Game created by Tango."
+          gh release create "$GITHUB_REF_NAME" build/TangoDuel-Windows.zip --title "Tango Duel ${GITHUB_REF_NAME#v}" --notes "Download **TangoDuel-Windows.zip**, extract the whole folder, and run **TangoDuel.exe**. To play with friends, everyone needs this same version. Windows 10 or 11, 64-bit. Game created by Tango."

@@ -112,7 +112,7 @@ static func settings(on_close: Callable) -> Control:
 		c.button_pressed = Game.cfg[t[1]]
 		c.toggled.connect(func(on: bool) -> void: Game.set_opt(t[1], on))
 		row.call(t[0], c)
-	for t: Array in [["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
+	for t: Array in [["Mouse sensitivity", "sens", 0.1, 4.0, 0.05], ["Field of view", "fov", 75.0, 120.0, 1.0], ["Volume", "master", 0.0, 1.0, 0.02], ["Footsteps", "steps", 0.0, 1.0, 0.02], ["Music", "music", 0.0, 1.0, 0.02]]:
 		var h := HBoxContainer.new()
 		var s := HSlider.new()
 		s.min_value = t[2]

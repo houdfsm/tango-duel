@@ -127,11 +127,12 @@ func head_fresh() -> bool:
 	return visible and not _limp_on and Time.get_ticks_msec() * 0.001 - _head_t < 0.15
 
 func hold(i: int) -> void:
-	if i == wpn_i:
+	var o := actor.sight_i(i)
+	if i == wpn_i and wpn.get("optic", -1) == o:
 		return
 	if wpn.has("node"):
 		wpn.node.queue_free()
-	wpn = Weapons.build(i)
+	wpn = Weapons.build(i, o)
 	wpn_i = i
 	gun_holder.add_child(wpn.node)
 	if ghost:
@@ -267,7 +268,7 @@ func _process(delta: float) -> void:
 	var v := Vector3(actor.velocity.x, 0, actor.velocity.z)
 	var lv := Basis(Vector3.UP, -actor.yaw) * v
 	_speed = lerpf(_speed, lv.length(), minf(1.0, delta * 12.0))
-	_air = move_toward(_air, 0.0 if actor.is_on_floor() else 1.0, delta * 6.0)
+	_air = move_toward(_air, 0.0 if actor.on_ground() else 1.0, delta * 6.0)
 	_kick = move_toward(_kick, 0.0, delta * 6.0)
 	_swing = move_toward(_swing, 0.0, delta * 3.0)
 	_crouch = lerpf(_crouch, actor.crouch_f, minf(1.0, delta * 14.0))
@@ -297,6 +298,8 @@ func _process(delta: float) -> void:
 				rate = sp / 1.4
 			if back:
 				rate = -rate
+		if actor.slide_f > 0.3:
+			id = "idle"
 		if _air > 0.5:
 			rate *= 0.25
 		if anim.current_animation != id:
@@ -339,7 +342,8 @@ func _pose(_delta: float) -> void:
 		return
 	var k := smoothstep(0.0, 1.0, _aim)
 	# crouch: drop the hips but keep the feet where the animation put them
-	var low := _crouch * 0.42 + _air * -0.0
+	var sl := smoothstep(0.0, 1.0, actor.slide_f)
+	var low := lerpf(_crouch * 0.42, 0.66, sl)
 	if low > 0.01 or _air > 0.01:
 		var feet := {}
 		for d: String in ["L", "R"]:
@@ -352,7 +356,10 @@ func _pose(_delta: float) -> void:
 			f.origin.x += sg * _crouch * 0.05
 			f.origin.z += _crouch * (0.16 if d == "L" else -0.2) * (1.0 - clampf(_speed, 0.0, 1.0))
 			f.origin.y += _air * (0.2 if d == "L" else 0.32)
-			rig.reach("leg" + d, f.origin, Vector3(0.12 * sg, 0.1, 1.0))
+			if sl > 0.0:
+				# sliding: one leg stretched out ahead, the other tucked under
+				f.origin = f.origin.lerp(Vector3(0.1 * sg, 0.12 if d == "L" else 0.06, 0.86 if d == "L" else 0.3), sl)
+			rig.reach("leg" + d, f.origin, Vector3(0.12 * sg, 0.1 + sl * 1.2, 1.0))
 			rig.face(_b[d + " Foot"], f.basis)
 	var w := actor.weapon()
 	var small: bool = w.id == "m1911" or w.id == "mac10"
@@ -363,7 +370,7 @@ func _pose(_delta: float) -> void:
 	# spine: square up to the target while keeping a little of the run's sway
 	for e: Array in [["Spine1", 0.55], ["Spine2", 1.0]]:
 		var b: int = _b[e[0]]
-		var goal := _turn((yw + blade) * e[1], pitch * 0.45 * e[1] - 0.1 - _crouch * 0.18 * e[1]) * rig.rest[b].basis
+		var goal := _turn((yw + blade) * e[1], pitch * 0.45 * e[1] - 0.1 - _crouch * 0.18 * e[1] + sl * 0.5 * e[1]) * rig.rest[b].basis
 		var now := sk.get_bone_global_pose(b).basis
 		rig.face(b, now.orthonormalized().slerp(goal.orthonormalized(), 0.86 * k))
 	var hg := _turn(yw, pitch * 0.85, 0.06 if not small else 0.0) * rig.rest[_b["Head"]].basis

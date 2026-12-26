@@ -4,6 +4,7 @@ class_name Barrier extends StaticBody3D
 const HP := 260.0
 var hp := HP
 var life := 16.0
+var wid := -1                  # number shared by every player online
 var _vis: Node3D
 var _pane: MeshInstance3D
 var _mat: StandardMaterial3D
@@ -52,7 +53,9 @@ func pop() -> void:
 	_vis.scale = Vector3(1, 0.05, 1)
 	create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(_vis, "scale", Vector3.ONE, 0.28)
 
-func absorb(d: float) -> void:
+func absorb(d: float, told := false) -> void:
+	if Net.game and not told:
+		Net.tell("absorb", [wid, d])
 	hp -= d
 	_mat.emission_energy_multiplier = 3.5
 	Sfx.play_at("shield_hit", global_position + Vector3.UP, -8.0)

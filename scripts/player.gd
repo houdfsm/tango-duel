@@ -1,7 +1,7 @@
 class_name Player extends Actor
 ## First-person controller, camera and view model.
 
-signal landed_hit
+signal sight_changed
 var rig: Node3D
 var cam: Camera3D
 var vm: Node3D
@@ -31,10 +31,14 @@ var last_dance := 0
 var _slow := 1.0
 var _look_i := 0
 var _dead_t := 0.0
+var mates: Array[Actor] = []  # other people in an online game
+var watching: Actor           # who the camera follows while you are out
+var _watch_yaw := 0.0
 var _speed := 0.0
 
 func _ready() -> void:
 	is_player = true
+	optics = Game.cfg.optics.duplicate()
 	display = "YOU"
 	rig = Node3D.new()
 	rig.top_level = true
@@ -71,6 +75,20 @@ func _ready() -> void:
 			Sfx.play("hurt", -7.0))
 	_show(cur)
 
+## Fits the next sight on the weapon in your hands.
+func next_sight() -> void:
+	var f: Array = Weapons.FITS[weapon().id]
+	if f.size() < 2 or reload_t > 0.0 or busy():
+		return
+	optics[weapon().id] = f[(f.find(sight_i(cur)) + 1) % f.size()]
+	Game.cfg.optics = optics.duplicate()
+	Game.save_cfg()
+	equip_t = 0.3
+	_show(cur)
+	body.hold(cur)
+	Sfx.play("bolt", -10.0, 1.3)
+	sight_changed.emit()
+
 func _view_mesh(n: Node) -> void:
 	for c in [n] + n.find_children("*", "MeshInstance3D", true, false):
 		if c is MeshInstance3D:
@@ -81,8 +99,10 @@ func _view_mesh(n: Node) -> void:
 func _show(i: int) -> void:
 	if wpn.has("node"):
 		wpn.node.visible = false
-	if not _view_cache.has(i):
-		var w := Weapons.build(i)
+	if not _view_cache.has(i) or _view_cache[i].optic != sight_i(i):
+		if _view_cache.has(i):
+			_view_cache[i].node.queue_free()
+		var w := Weapons.build(i, sight_i(i))
 		vm.add_child(w.node)
 		_view_mesh(w.node)
 		_view_cache[i] = w
@@ -93,6 +113,7 @@ func _show(i: int) -> void:
 func spawn(at: Transform3D) -> void:
 	super.spawn(at)
 	_dead_t = 0.0
+	watching = null
 	_roll = 0.0
 	ads_f = 0.0
 	vm.visible = true
@@ -144,7 +165,7 @@ func shot_dir(w: Dictionary) -> Vector3:
 	if k == 0 or w.kind != "gun":
 		return aim()
 	var n := _nearest()
-	var lim := deg_to_rad([0.0, 1.3, 2.6][k]) * (0.6 if w.has("scope") else 1.0)
+	var lim := deg_to_rad([0.0, 1.3, 2.6][k]) * (0.6 if ads and sight().has("full") else 1.0)
 	if not n.is_empty():
 		lim *= lerpf(2.2, 1.0, clampf(eye().distance_to(n.at) / 10.0, 0.0, 1.0))   # close fights move fast
 	if n.is_empty() or n.gap <= 0.0 or n.ang > lim or n.gap > [0.0, 0.5, 0.95][k]:
@@ -228,6 +249,8 @@ func _physics_process(delta: float) -> void:
 			stop_dance()
 		if Input.is_action_pressed("fire"):
 			try_fire(Input.is_action_just_pressed("fire"))
+		if Input.is_action_just_pressed("slide"): want_slide = true
+		if Input.is_action_just_pressed("scope"): next_sight()
 		if Input.is_action_just_pressed("reload"): start_reload()
 		if Input.is_action_just_pressed("drink"): use("drink")
 		if Input.is_action_just_pressed("medkit"): use("medkit")
@@ -258,10 +281,21 @@ func _process(delta: float) -> void:
 			at = look + Basis.from_euler(Vector3(-0.35, yaw, 0)) * Vector3(0, 0, 2.8)
 			if foe and not foe.dead and _dead_t > 1.4:
 				look = look.lerp(foe.global_position + Vector3.UP * foe.size, smoothstep(1.4, 2.2, _dead_t))
+			if _dead_t > 2.8 and not mates.is_empty():
+				if watching == null or not is_instance_valid(watching) or watching.dead:
+					watching = null
+					for f in mates:
+						if not f.dead and (watching == null or f.team == team and watching.team != team):
+							watching = f
+							_watch_yaw = f.yaw
+				if watching:
+					_watch_yaw = lerp_angle(_watch_yaw, watching.yaw, minf(1.0, delta * 4.0))
+					look = watching.get_global_transform_interpolated().origin + Vector3.UP * 1.45 * watching.size
+					at = look + Basis.from_euler(Vector3(-0.22, _watch_yaw, 0)) * Vector3(0.5, 0, 3.0)
 		else:
 			look = o + Vector3.UP * 1.05
 			at = look + Basis.from_euler(Vector3(orbit.y, yaw + PI + orbit.x, 0)) * Vector3(0, 0, 3.0)
-		var h := ray(look if not dead else o + Vector3.UP * 0.7, at, L_WORLD)
+		var h := ray(look if not dead or watching else o + Vector3.UP * 0.7, at, L_WORLD)
 		if h:
 			at = (h.position as Vector3) + (h.normal as Vector3) * 0.2
 		rig.global_position = at
@@ -276,18 +310,19 @@ func _process(delta: float) -> void:
 	var amt := clampf(_speed / 7.0, 0.0, 1.0) * (1.0 - ads_f * 0.85)
 	rig.global_position = o + Vector3.UP * (eye_h() - _dip + sin(_bob * 2.0) * 0.022 * amt)
 	var side := hv.dot(Basis(Vector3.UP, yaw) * Vector3.RIGHT)
-	_tilt = lerpf(_tilt, -side * 0.0022 + (0.05 if slide_t > 0.0 else 0.0), delta * 9.0)
+	_tilt = lerpf(_tilt, -side * 0.0022 + (0.085 if slide_t > 0.0 else 0.0), delta * 9.0)
 	var sh := Fx.cam_shake * Fx.cam_shake
 	var t := Time.get_ticks_msec() * 0.001
 	rig.basis = Basis.from_euler(Vector3(clampf(pitch + sin(t * 41.0) * sh * 0.05, -1.55, 1.55), yaw + sin(t * 37.0 + 2.0) * sh * 0.05, _tilt + sin(t * 33.0) * sh * 0.04))
 	# aim down sights
-	ads_f = move_toward(ads_f, 1.0 if ads else 0.0, delta * (5.0 if w.has("scope") else 7.5))
+	var full := sight().has("full")
+	ads_f = move_toward(ads_f, 1.0 if ads else 0.0, delta * (5.0 if full else 7.5))
 	var af := smoothstep(0.0, 1.0, ads_f)
-	scoped = w.has("scope") and ads_f > 0.86
+	scoped = full and ads_f > 0.86
 	vm.visible = not scoped
-	var fv: float = Game.vfov() + (5.0 if _speed > 6.4 else 0.0)
-	var zoomed: float = rad_to_deg(2.0 * atan(tan(deg_to_rad(Game.vfov()) * 0.5) * w.zoom))
-	cam.fov = lerpf(cam.fov, lerpf(fv, zoomed, (1.0 if scoped else af * 0.6) if w.has("scope") else af), minf(1.0, delta * 22.0))
+	var fv: float = Game.vfov() + (5.0 if _speed > 6.4 else 0.0) + slide_f * 9.0
+	var zoomed: float = rad_to_deg(2.0 * atan(tan(deg_to_rad(Game.vfov()) * 0.5) * zoom()))
+	cam.fov = lerpf(cam.fov, lerpf(fv, zoomed, (1.0 if scoped else af * 0.6) if full else af), minf(1.0, delta * 22.0))
 	_view_model(delta, w, af, amt, t)
 
 func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -> void:
@@ -300,7 +335,7 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 	var hip: Vector3 = {"m1911": Vector3(0.12, -0.17, -0.42), "mac10": Vector3(0.14, -0.19, -0.38), "rpg7": Vector3(0.16, -0.2, -0.3), "m700": Vector3(0.13, -0.19, -0.27),
 		"shotgun": Vector3(0.13, -0.18, -0.27), "m14": Vector3(0.13, -0.19, -0.27)}.get(w.id, Vector3(0.13, -0.215, -0.28))
 	var sg: Vector3 = wpn.sight
-	var aimp := Vector3(-sg.x, -sg.y - 0.014, {"m1911": -0.4, "mac10": -0.36, "rpg7": -0.3}.get(w.id, -0.24))
+	var aimp := Vector3(-sg.x, -sg.y - (0.014 if wpn.optic == 0 else 0.0), {"m1911": -0.4, "mac10": -0.36, "rpg7": -0.3}.get(w.id, -0.24))
 	var p := hip.lerp(aimp, af)
 	var still := 1.0 - af * 0.88
 	p += Vector3(cos(_bob) * 0.012, -absf(sin(_bob)) * 0.012, 0) * amt
@@ -312,6 +347,9 @@ func _view_model(delta: float, w: Dictionary, af: float, amt: float, t: float) -
 		_roll = lerpf(_roll, 1.0, delta * 9.0)
 	else:
 		_roll = lerpf(_roll, 0.0, delta * 14.0)
+	if slide_f > 0.0:
+		r += Vector3(0.0, 0.0, -0.22) * slide_f * still
+		p += Vector3(-0.015, 0.02, 0.0) * slide_f * still
 	if w.kind != "melee":
 		p += Vector3(-0.02, -0.035, 0.03) * _roll
 		r += Vector3(-0.22, 0.5, 0.12) * _roll

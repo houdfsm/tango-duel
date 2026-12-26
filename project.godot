@@ -4,7 +4,7 @@ config_version=5
 
 config/name="Tango Duel"
 config/description="Arena shooter against bots. Game created by Tango."
-config/version="1.1.0"
+config/version="1.2.0"
 run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.02, 0.025, 0.035, 1)
@@ -17,6 +17,7 @@ config/windows_native_icon="res://assets/icon.ico"
 Game="*res://scripts/game.gd"
 Sfx="*res://scripts/sfx.gd"
 Fx="*res://scripts/fx.gd"
+Net="*res://scripts/net.gd"
 
 [display]
 

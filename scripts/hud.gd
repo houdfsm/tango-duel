@@ -121,7 +121,10 @@ func _draw() -> void:
 		_scope(c, s)
 	elif not p.dead and p.dancing < 0:
 		_cross(c)
+	_friends()
 	_enemies()
+	if p.dead and p.watching:
+		txt(fb, Vector2(c.x, s.y - 60), "WATCHING " + p.watching.display, 26, Color(p.watching.tint, 0.95), 1)
 	if hit_t > 0.0:
 		var a := minf(1.0, hit_t * 6.0)
 		var r0 := 7.0 + hit_t * 12.0
@@ -173,6 +176,20 @@ func _draw() -> void:
 		if sub != "":
 			txt(fs, Vector2(c.x, c.y - 62), sub, 25, Color(W, a), 1)
 
+## Your friends' names, always visible so you can find each other.
+func _friends() -> void:
+	var cm := get_viewport().get_camera_3d()
+	for f: Actor in p.mates:
+		if f.dead or f.team != p.team or cm == null:
+			continue
+		var at := f.global_position + Vector3.UP * (1.95 + (f.big_head - 1.0) * 0.22) * f.size
+		if cm.is_position_behind(at):
+			continue
+		var q := cm.unproject_position(at)
+		txt(fb, Vector2(q.x, q.y - 8), f.display, 15, Color(f.tint, 0.95), 1)
+		draw_rect(Rect2(q.x - 23, q.y - 5, 46, 5), Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(q.x - 22, q.y - 4, 44 * clampf(f.hp / f.max_hp, 0.0, 1.0), 3), GRN)
+
 ## Health bar and name over every enemy you can see.
 func _enemies() -> void:
 	if p.dead:
@@ -213,6 +230,10 @@ func _cross(c: Vector2) -> void:
 		draw_circle(c, 2.0, Color(W, 0.6 * a))
 		return
 	if a < 0.05:
+		if p.sight().id == "holo":
+			draw_arc(c, 21.0, 0, TAU, 40, Color(1.0, 0.2, 0.12, 0.85), 1.8, true)
+			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(c + d * 21.0, c + d * 27.0, Color(1.0, 0.2, 0.12, 0.85), 2.0)
 		draw_circle(c, 3.4, Color(0, 0, 0, 0.35))
 		draw_circle(c, 2.4, Color(1.0, 0.2, 0.12))
 		return
@@ -241,6 +262,12 @@ func _scope(c: Vector2, s: Vector2) -> void:
 	draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(0, 0, 0, 0.9), 1.5)
 	for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN]:
 		draw_line(c + d * r, c + d * r * 0.45, Color.BLACK, 5.0)
+	if p.sight().id == "scope4":
+		# combat scope: a glowing chevron on the target
+		draw_polyline(PackedVector2Array([c + Vector2(-11, 13), c, c + Vector2(11, 13)]), Color(1, 0.18, 0.1), 2.6, true)
+		txt(fs, c + Vector2(r * 0.72, -8), "4X", 16, Color(0, 0, 0, 0.7), 1, false)
+		return
+	txt(fs, c + Vector2(r * 0.72, -8), "8X", 16, Color(0, 0, 0, 0.7), 1, false)
 	for i in range(1, 5):
 		draw_line(c + Vector2(-6, i * 26), c + Vector2(6, i * 26), Color(0, 0, 0, 0.9), 1.5)
 	draw_circle(c, 2.0, Color(1, 0.15, 0.1))
@@ -261,8 +288,8 @@ func _top(s: Vector2) -> void:
 	else:
 		txt(fb, Vector2(x - 86, 53), str(m.score[0]), 42, W, 2)
 		txt(fb, Vector2(x + 86, 53), str(m.score[1]), 42, W)
-		txt(fs, Vector2(x - 160, 46), "YOU", 21, BLUE)
-		txt(fs, Vector2(x + 160, 46), "BOT", 21, RED, 2)
+		txt(fs, Vector2(x - 160, 46), m.labels()[0], 21, BLUE)
+		txt(fs, Vector2(x + 160, 46), m.labels()[1], 21 if m.labels()[1].length() < 5 else 14, RED, 2)
 		var t := maxi(0, ceili(m.time_left))
 		txt(fb, Vector2(x, 44), "%d:%02d" % [t / 60, t % 60], 32, RED if t <= 15 and m.live else W, 1)
 		var gg: bool = m.mode == Modes.GUN_GAME
@@ -284,14 +311,21 @@ func _top(s: Vector2) -> void:
 			txt(fs, Vector2(x, 104), "NEXT: " + Weapons.LIST[Weapons.index_of(Modes.LADDER[m.score[0] + 1])].name, 16, Color(W, 0.75), 1)
 		elif m.rule.has("name"):
 			txt(fb, Vector2(x, 104), m.rule.name, 20, Color("c77dff"), 1)
-	txt(fs, Vector2(26, 34), "%s  /  %s  /  %s" % [Modes.LIST[m.mode].name, Arena.MAPS[Game.cfg.map].name, Game.diff().name], 17, Color(W, 0.6))
+	txt(fs, Vector2(26, 34), m.subtitle(), 17, Color(W, 0.6))
+	var by := 66.0
+	for r: Array in m.board():
+		_skew(Rect2(24, by - 17, 196, 23), Color(0.02, 0.03, 0.05, 0.6), 5.0)
+		draw_rect(Rect2(28, by - 13, 4, 15), Color(r[2], 1.0 if r[3] else 0.3))
+		txt(fb, Vector2(42, by), r[0], 17, Color(W, 1.0 if r[3] else 0.4))
+		txt(fb, Vector2(212, by), str(r[1]), 17, Color(r[2], 1.0 if r[3] else 0.5), 2)
+		by += 26
 	if Game.cfg.fps:
 		txt(fs, Vector2(s.x - 26, 34), "%d FPS" % Engine.get_frames_per_second(), 18, Color(GRN, 0.9), 2)
 	if m.show_stats:
 		var ob := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
 		var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		var tr := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
-		var yy := 62.0
+		var yy := by + 8.0
 		for l in ["Map meshes: %d" % m.arena.mesh_total, "Drawn this frame (incl. shadows): %d" % ob, "Draw calls: %d" % dc, "Triangles: %dk" % (tr / 1000), "GPU: %.1f ms   Render scale: %d%%" % [m.gpu_ms, roundi(get_viewport().scaling_3d_scale * 100)], "Preset: %s" % Game.QUALITY_NAMES[Game.level()]]:
 			txt(fs, Vector2(26, yy), l, 16, Color(W, 0.85))
 			yy += 20
@@ -320,6 +354,10 @@ func _ammo(s: Vector2) -> void:
 		txt(fs, r, rs, 26, Color(W, 0.7), 2)
 		txt(fb, r - Vector2(rw + 10, 0), str(a.mag), 54, W if a.mag > w.mag * 0.25 else RED, 2)
 	txt(fb, r - Vector2(0, 50), w.name, 22, (w.col as Color).lightened(0.35), 2)
+	if Weapons.FITS[w.id].size() > 1:
+		var sn: String = p.sight().name
+		txt(fs, r - Vector2(0, 74), sn, 16, Color(W, 0.75), 2)
+		txt(fb, r - Vector2(fs.get_string_size(sn, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 10, 74), Game.key_label("scope"), 16, ORG, 2)
 	if _slot_t > 0.0:
 		var al := minf(1.0, _slot_t * 2.0)
 		for i in Weapons.LIST.size():
@@ -335,7 +373,7 @@ func _ammo(s: Vector2) -> void:
 			txt(fb, Vector2(s.x - 30, y), str((i + 1) % 10), 17, Color(ORG, al), 2)
 
 func _items(s: Vector2) -> void:
-	txt(fs, Vector2(s.x * 0.5, s.y - 8), "%s  DANCE" % Game.key_label("dance"), 13, Color(W, 0.55), 1)
+	txt(fs, Vector2(s.x * 0.5, s.y - 8), "%s  DANCE     %s  SLIDE     %s  CHANGE SIGHT" % [Game.key_label("dance"), Game.key_label("slide"), Game.key_label("scope")], 13, Color(W, 0.55), 1)
 	var x := s.x * 0.5 - 142
 	var y := s.y - 74
 	for it: Array in [["drink", "POTION", BLUE], ["medkit", "MEDKIT", RED], ["barrier", "WALL", Color("9a8cff")], ["grenade", "FRAG", Color("b4e34a")]]:

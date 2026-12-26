@@ -4,6 +4,8 @@ const COLORS := {drink = Color(0.15, 0.65, 1.0), medkit = Color(1.0, 0.25, 0.25)
 var kind := "drink"
 var ready_now := true
 var fighters: Array = []
+var idx := -1                  # online: its number, and the host decides who was first
+var _asked := 0.0
 var _vis: Node3D
 var _respawn := 0.0
 
@@ -62,10 +64,20 @@ func _physics_process(delta: float) -> void:
 		if _respawn <= 0.0:
 			reset()
 		return
+	_asked -= delta
 	for a: Actor in fighters:
-		if not a.dead and not a.frozen and a.global_position.distance_squared_to(global_position) < 1.3 and a.give(kind):
-			ready_now = false
-			visible = false
-			_respawn = 25.0
-			Fx.burst("blue", global_position + Vector3.UP * 0.5)
+		if a.dead or a.frozen or a.global_position.distance_squared_to(global_position) >= 1.3:
+			continue
+		if idx >= 0:
+			if _asked <= 0.0 and a.wants(kind):
+				_asked = 0.5
+				Net.game.ask_pickup(idx, a)
+		elif a.give(kind):
+			gone()
 			return
+
+func gone() -> void:
+	ready_now = false
+	visible = false
+	_respawn = 25.0
+	Fx.burst("blue", global_position + Vector3.UP * 0.5)

@@ -15,6 +15,19 @@ const LIST := [
 	{id = "m1911", name = "M1911 PISTOL", kind = "gun", snd = "revolver", pit = 1.15, dmg = 34.0, head = 2.0, rpm = 380.0, auto = false, mag = 8, res = 48, reload = 1.3, hip = 0.35, ads = 0.08, bloom = 0.12, pel = 1, r0 = 16.0, r1 = 42.0, fall = 0.55, kick = 1.2, zoom = 0.85, move = 1.08, best = 10.0, col = Color("a7794c")},
 	{id = "katana", name = "KATANA", kind = "melee", snd = "swing", pit = 1.0, dmg = 62.0, head = 1.0, rpm = 105.0, auto = true, mag = 0, res = 0, reload = 0.0, hip = 0.0, ads = 0.0, bloom = 0.0, pel = 1, r0 = 2.9, r1 = 2.9, fall = 1.0, kick = 0.0, zoom = 1.0, move = 1.18, best = 1.5, col = Color("c03040")},
 ]
+## Sights. full = you look through the glass, the gun disappears from view.
+const SIGHTS := [
+	{id = "iron", name = "IRON SIGHTS"},
+	{id = "dot", name = "RED DOT", zoom = 0.72},
+	{id = "holo", name = "HOLO 2X", zoom = 0.5},
+	{id = "scope4", name = "SCOPE 4X", zoom = 0.25, full = true},
+	{id = "scope8", name = "SCOPE 8X", zoom = 0.125, full = true},
+]
+## Which sights fit which weapon; the first one is fitted from the start.
+const FITS := {ak47 = [1, 2, 3, 0], m4a1 = [2, 3, 1, 0], mp5 = [1, 2, 0], mac10 = [1, 0], shotgun = [1, 2, 0], m700 = [3, 4], m14 = [3, 2, 1, 0], rpg7 = [0, 2], m1911 = [0, 1], katana = [0]}
+## Top of the receiver, where a sight sits.
+const RAIL := {ak47 = Vector3(0, 0.127, -0.03), m4a1 = Vector3(0, 0.138, -0.05), mp5 = Vector3(0, 0.163, -0.08), mac10 = Vector3(0, 0.09, -0.02), shotgun = Vector3(0, 0.075, -0.08),
+	m700 = Vector3(0, 0.076, -0.14), m14 = Vector3(0, 0.09, -0.07), rpg7 = Vector3(-0.03, 0.12, -0.1), m1911 = Vector3(0, 0.092, 0.0)}
 const PISTOL := 8
 const MELEE := 9
 
@@ -39,14 +52,24 @@ static func index_of(id: String) -> int:
 	return -1
 
 static var _proto := {}
+static var _glass := {}
 
 static func release() -> void:
 	for i in _proto:
 		_proto[i].node.free()
 	_proto.clear()
+	for i in _glass:
+		_glass[i].free()
+	_glass.clear()
+
+## A sight that fits the weapon: the wanted one, or its standard sight.
+static func fit(i: int, want: int) -> int:
+	var f: Array = FITS[LIST[i].id]
+	return want if want in f else f[0]
 
 ## Returns {node, muzzle, left, sight, mag, bolt, ...}. Meshes are loaded once, then instanced.
-static func build(i: int) -> Dictionary:
+static func build(i: int, optic := -1) -> Dictionary:
+	optic = fit(i, optic)
 	if not _proto.has(i):
 		_proto[i] = _make(i)
 	var src: Dictionary = _proto[i]
@@ -55,6 +78,16 @@ static func build(i: int) -> Dictionary:
 	for p: String in ["mag", "bolt"]:
 		r[p] = r.node.get_node_or_null(p)
 		r[p + "_rest"] = r[p].position if r[p] else Vector3.ZERO
+	r.optic = optic
+	if optic > 0:
+		var at: Vector3 = RAIL[LIST[i].id]
+		var h: float = [0.0, 0.03, 0.031, 0.036, 0.042][optic]
+		if not _glass.has(optic):
+			_glass[optic] = _optic(optic, h)
+		var o: MeshInstance3D = _glass[optic].duplicate()
+		o.position = at
+		r.node.add_child(o)
+		r.sight = at + Vector3(0, h, 0)
 	return r
 
 static func _make(i: int) -> Dictionary:
@@ -73,8 +106,6 @@ static func _make(i: int) -> Dictionary:
 		var f := "res://assets/guns/%s_%s.res" % [id, p]
 		if ResourceLoader.exists(f):
 			root.add_child(_part(f, p))
-	if id == "m700":
-		root.add_child(_scope())
 	return r
 
 static func _part(f: String, name: String) -> MeshInstance3D:
@@ -85,22 +116,41 @@ static func _part(f: String, name: String) -> MeshInstance3D:
 		m.set_surface_override_material(s, Mats.skin("res://assets/guns/" + m.mesh.surface_get_name(s)))
 	return m
 
-## Hunting scope for the M700.
-static func _scope() -> MeshInstance3D:
+## Sights are built around the point where they sit on the gun; `h` is the height of the line of sight.
+static func _optic(kind: int, h: float) -> MeshInstance3D:
 	var k := MeshKit.new()
 	var tube := Mats.flat(Color(0.03, 0.031, 0.034), 0.55, 0.42, 0.12)
 	var ring := Mats.flat(Color(0.06, 0.062, 0.066), 0.8, 0.35, 0.1)
 	var glass := Mats.flat(Color(0.05, 0.12, 0.25), 0.9, 0.05)
-	var at := MeshKit.at(0, 0.118, 0)
-	k.lathe(tube, [Vector2(0.019, -0.33), Vector2(0.0255, -0.33), Vector2(0.0255, -0.27), Vector2(0.0135, -0.225), Vector2(0.0135, -0.05), Vector2(0.021, -0.015), Vector2(0.021, 0.035), Vector2(0.017, 0.035)], at, 32)
-	k.lathe(glass, [Vector2(0, -0.322), Vector2(0.024, -0.322)], at, 28)
-	k.lathe(glass, [Vector2(0.0195, 0.03), Vector2(0, 0.03)], at, 28)
-	k.cyl(tube, 0.0168, -0.155, -0.12, Vector3(0, 0.118, 0), 24)
-	k.lathe(ring, [Vector2(0, -0.031), Vector2(0.0105, -0.031), Vector2(0.0105, 0.0)], MeshKit.at(0, 0.118, -0.137, PI / 2), 20)
-	k.lathe(ring, [Vector2(0, -0.029), Vector2(0.0095, -0.029), Vector2(0.0095, 0.0)], MeshKit.at(0, 0.118, -0.137, 0, -PI / 2), 20)
-	for z: float in [-0.2, -0.08]:
-		k.box(ring, Vector3(0.018, 0.035, 0.02), MeshKit.at(0, 0.088, z), 0.002)
-		k.cyl(ring, 0.0168, z - 0.01, z + 0.01, Vector3(0, 0.118, 0), 24)
+	var at := MeshKit.at(0, h, 0)
+	match kind:
+		1:  # red dot: a short open tube
+			k.lathe(tube, [Vector2(0.0165, -0.026), Vector2(0.0205, -0.026), Vector2(0.0205, 0.026), Vector2(0.0165, 0.026), Vector2(0.0165, -0.026)], at, 36)
+			k.lathe(Mats.glass(Color(0.45, 0.25, 0.6), 0.05), [Vector2(0, -0.02), Vector2(0.0165, -0.02)], at, 28)
+			k.box(ring, Vector3(0.024, 0.012, 0.044), MeshKit.at(0, 0.004, 0), 0.002)
+			k.cyl(ring, 0.006, -0.027, -0.016, Vector3.ZERO, 14)
+			k.lathe(ring, [Vector2(0, -0.028), Vector2(0.007, -0.028), Vector2(0.007, -0.02)], MeshKit.at(0, h, 0, 0, -PI / 2), 18)
+		2:  # holographic: a square window in a hood
+			var w := 0.021
+			var t := 0.02
+			k.box(tube, Vector3(0.05, 0.018, 0.078), MeshKit.at(0, 0.002, 0.004), 0.003)
+			for s: float in [-1.0, 1.0]:
+				k.box(tube, Vector3(0.004, t * 2.0 + 0.004, 0.034), MeshKit.at(s * (w + 0.002), h, -0.012), 0.001)
+				k.cyl(ring, 0.004, -0.002, 0.002, Vector3(s * 0.012, 0.004, 0.043), 12)
+			k.box(tube, Vector3(w * 2.0 + 0.008, 0.004, 0.034), MeshKit.at(0, h + t, -0.012), 0.001)
+			k.box(Mats.glass(Color(0.3, 0.5, 0.55), 0.05), Vector3(w * 2.0, t * 2.0, 0.001), MeshKit.at(0, h, -0.02), 0.0)
+		_:  # scopes
+			var l := 1.0 if kind == 4 else 0.62
+			var r := 1.12 if kind == 4 else 1.0
+			k.lathe(tube, [Vector2(0.019 * r, -0.17 * l), Vector2(0.0255 * r, -0.17 * l), Vector2(0.0255 * r, -0.11 * l), Vector2(0.0135, -0.07 * l), Vector2(0.0135, 0.08 * l), Vector2(0.021, 0.115 * l), Vector2(0.021, 0.165 * l), Vector2(0.017, 0.165 * l)], at, 32)
+			k.lathe(glass, [Vector2(0, -0.162 * l), Vector2(0.024 * r, -0.162 * l)], at, 28)
+			k.lathe(glass, [Vector2(0.0195, 0.16 * l), Vector2(0, 0.16 * l)], at, 28)
+			k.cyl(tube, 0.0168, -0.018, 0.018, Vector3(0, h, 0), 24)
+			k.lathe(ring, [Vector2(0, -0.031), Vector2(0.0105, -0.031), Vector2(0.0105, 0.0)], MeshKit.at(0, h, 0, PI / 2), 20)
+			k.lathe(ring, [Vector2(0, -0.029), Vector2(0.0095, -0.029), Vector2(0.0095, 0.0)], MeshKit.at(0, h, 0, 0, -PI / 2), 20)
+			for z: float in [-0.05 * l, 0.06 * l]:
+				k.box(ring, Vector3(0.018, h, 0.02), MeshKit.at(0, h * 0.35, z), 0.002)
+				k.cyl(ring, 0.0168, z - 0.01, z + 0.01, Vector3(0, h, 0), 24)
 	var n := k.node()
-	n.name = "scope"
+	n.name = "optic"
 	return n

@@ -26,6 +26,12 @@ var alert := false
 var body: Fighter
 var brain: Brain
 var team := 0
+var tint := Color(0.27, 0.76, 1.0)
+# online play
+var aid := -1                 # the same number on every computer
+var life := 0                 # goes up with every respawn, so late messages about an old life are ignored
+var remote := false           # moved by somebody else's computer
+var net_floor := true
 var dancing := -1             # index into Fighter.DANCES
 var max_hp := 100.0
 var start_shield := 50.0
@@ -58,6 +64,10 @@ var use_t := 0.0
 var use_kind := ""
 var bloom := 0.0
 var slide_t := 0.0
+var slide_cd := 0.0
+var slide_f := 0.0            # 0 upright, 1 fully down in a slide
+var want_slide := false
+var optics := {}              # weapon -> chosen sight
 var recoil_debt := 0.0
 var dmg_mult := 1.0
 var last_shot := -99.0
@@ -140,6 +150,8 @@ func reset_round() -> void:
 	use_kind = ""
 	bloom = 0.0
 	slide_t = 0.0
+	slide_f = 0.0
+	want_slide = false
 	recoil_debt = 0.0
 	velocity = Vector3.ZERO
 	collision_layer = L_ACTOR
@@ -158,8 +170,19 @@ func spawn(at: Transform3D) -> void:
 func weapon() -> Dictionary:
 	return Weapons.LIST[cur]
 
+## The sight fitted to a weapon (index into Weapons.SIGHTS).
+func sight_i(i: int) -> int:
+	return Weapons.fit(i, optics.get(Weapons.LIST[i].id, -1))
+
+func sight() -> Dictionary:
+	return Weapons.SIGHTS[sight_i(cur)]
+
+## Zoom of the current weapon when aiming (tangent factor: 0.25 = 4x).
+func zoom() -> float:
+	return sight().get("zoom", weapon().zoom)
+
 func eye_h() -> float:
-	return lerpf(1.62, 1.12, crouch_f) * size
+	return (lerpf(1.62, 1.12, crouch_f) - slide_f * 0.2) * size
 
 func eye() -> Vector3:
 	return global_position + Vector3.UP * eye_h()
@@ -194,7 +217,33 @@ func muzzle() -> Vector3:
 func busy() -> bool:
 	return use_t > 0.0
 
+func on_ground() -> bool:
+	return net_floor if remote else is_on_floor()
+
+func _tell(ev: String, a: Array) -> void:
+	if Net.game and not remote:
+		Net.tell(ev, a)
+
+## Another player's fighter: position and stance arrive over the network, only the visible timers run here.
+func _remote_tick(delta: float) -> void:
+	fire_cd = maxf(0.0, fire_cd - delta)
+	equip_t = maxf(0.0, equip_t - delta)
+	use_t = maxf(0.1, use_t - delta) if use_t > 0.0 else 0.0
+	reload_t = maxf(0.05, reload_t - delta) if reload_t > 0.0 else 0.0
+	_shape.height = lerpf(1.8, 1.25, crouch_f) * size
+	_col.position.y = _shape.height * 0.5
+	_place_hitboxes()
+	if net_floor and slide_f < 0.3 and not dead:
+		var v := Vector2(velocity.x, velocity.z).length()
+		step_acc += v * delta
+		if v > 0.8 and step_acc > (2.5 if v > 5.6 else 1.9):
+			step_acc = 0.0
+			Sfx.step(global_position, false, crouch_f > 0.5, v > 5.6)
+
 func _physics_process(delta: float) -> void:
+	if remote:
+		_remote_tick(delta)
+		return
 	fire_cd = maxf(0.0, fire_cd - delta)
 	equip_t = maxf(0.0, equip_t - delta)
 	bloom = maxf(0.0, bloom - delta * 3.2)
@@ -242,18 +291,24 @@ func _move(delta: float) -> void:
 	if busy():
 		spd *= 0.6
 	slide_t = maxf(0.0, slide_t - delta)
+	slide_cd = maxf(0.0, slide_cd - delta)
 	var flat := Vector3(velocity.x, 0, velocity.z)
+	# Slide: crouch while sprinting, or the slide key while moving at all
+	if on and not frozen and slide_cd <= 0.0 and crouch_f < 0.3 and (want_slide and flat.length() > 2.5 or want_crouch and flat.length() > 6.0):
+		flat = _start_slide(flat, dir)
+	want_slide = false
 	if want_crouch and not frozen:
-		if crouch_f < 0.15 and on and flat.length() > 6.0 and slide_t <= 0.0:
-			slide_t = 0.65
-			flat = flat.normalized() * 10.5
 		spd = minf(spd, 2.7 * speed_k)
-	crouch_f = move_toward(crouch_f, 1.0 if want_crouch else (0.0 if _can_stand() else crouch_f), delta * 6.5)
+	slide_f = move_toward(slide_f, 1.0 if slide_t > 0.12 else 0.0, delta * 6.0)
+	crouch_f = move_toward(crouch_f, 1.0 if want_crouch or slide_t > 0.0 else (0.0 if _can_stand() else crouch_f), delta * 6.5)
 	_shape.height = lerpf(1.8, 1.25, crouch_f) * size
 	_col.position.y = _shape.height * 0.5
 	_place_hitboxes()
 	if slide_t > 0.0:
-		flat = flat.move_toward(dir * 2.0, delta * 9.0)
+		if on:
+			flat = flat.move_toward(dir * 2.0, delta * 9.5)
+			if Engine.get_physics_frames() % 5 == 0:
+				Fx.burst("dust", global_position + Vector3.UP * 0.08, -flat.normalized() if flat.length() > 0.5 else Vector3.UP)
 	elif on:
 		flat = flat.move_toward(dir * spd, delta * (62.0 if dir != Vector3.ZERO else 48.0))
 	else:
@@ -261,7 +316,8 @@ func _move(delta: float) -> void:
 	velocity.x = flat.x
 	velocity.z = flat.z
 	if on:
-		if want_jump and not frozen and crouch_f < 0.6:
+		if want_jump and not frozen and (crouch_f < 0.6 or slide_t > 0.0):
+			slide_t = 0.0           # jumping out of a slide keeps the speed
 			velocity.y = 7.3 * jump_k
 			_was_floor = false
 	else:
@@ -272,10 +328,18 @@ func _move(delta: float) -> void:
 		step_acc += flat.length() * delta
 		if step_acc > (2.5 if sprinting else 1.9):
 			step_acc = 0.0
-			var vol := -20.0 if crouch_f > 0.5 else (-9.0 if sprinting else -13.0)
-			Sfx.play_at(("step%d" if is_player else "bot_step%d") % (randi() % 4), global_position, vol if is_player else vol + 7.0)
+			Sfx.step(global_position, is_player, crouch_f > 0.5, sprinting)
 	if global_position.y < -20.0:
 		take(999.0, null, "THE VOID", false, global_position)
+
+func _start_slide(flat: Vector3, dir: Vector3) -> Vector3:
+	slide_t = 0.85
+	slide_cd = 1.25
+	stop_dance()
+	cancel_use()
+	Sfx.play_at("slide%d" % (randi() % 2), global_position, -9.0 if is_player else -5.0)
+	var to := dir if dir.length() > 0.2 else flat
+	return to.normalized() * clampf(flat.length() + 4.2, 9.0, 11.8) * minf(speed_k, 1.2)
 
 func landed(_v: float) -> void:
 	pass
@@ -347,6 +411,7 @@ func try_fire(edge: bool) -> bool:
 		Sfx.play_at(w.snd, muzzle(), 4.0, w.pit)
 	if w.kind == "melee":
 		_slash(w)
+		_tell("swing", [aid, cur])
 		fired.emit(w)
 		return true
 	a.mag -= 1
@@ -356,6 +421,7 @@ func try_fire(edge: bool) -> bool:
 	var b := Fx.facing(shot_dir(w))
 	if w.kind == "gun":
 		var hit_any := false
+		var ends := PackedVector3Array()
 		var tot := {}
 		for p in int(w.pel):
 			var th := randf() * TAU
@@ -363,6 +429,7 @@ func try_fire(edge: bool) -> bool:
 			var d := (b * Vector3(cos(th) * tan(rr), sin(th) * tan(rr), -1.0)).normalized()
 			var h := ray(from, from + d * 160.0)
 			var end: Vector3 = h.position if h else from + d * 120.0
+			ends.append(end)
 			if p % 3 == 0:
 				Fx.tracer(mz, end)
 			if h:
@@ -389,6 +456,7 @@ func try_fire(edge: bool) -> bool:
 			_land(v, tot[v][0], tot[v][1], tot[v][2])
 		if hit_any:
 			stats.hits += 1
+		_tell("shot", [aid, cur, mz, ends])
 	else:
 		var th := randf() * TAU
 		var d := (b * Vector3(cos(th) * tan(sp) * randf(), sin(th) * tan(sp) * randf(), -1.0)).normalized()
@@ -398,7 +466,9 @@ func try_fire(edge: bool) -> bool:
 		if ray(from, mz):
 			start = from + d * 0.15
 		var pr := Projectile.new()
-		pr.launch(self, w, start, (tgt - start).normalized() if start.distance_to(tgt) > 1.0 else d)
+		var pd := (tgt - start).normalized() if start.distance_to(tgt) > 1.0 else d
+		pr.launch(self, w, start, pd)
+		_tell("rocket", [aid, cur, start, pd])
 		Fx.root.add_child(pr)
 	bloom = minf(bloom + w.bloom, 1.1)
 	Fx.burst("muzzle", mz, aim())
@@ -452,7 +522,15 @@ func _land(v: Actor, amount: float, head: bool, pos: Vector3) -> void:
 			stats.heads += 1
 		dealt.emit(amount * dmg_mult, head, v.dead, pos, on_shield)
 
-func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3) -> void:
+func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3, push := Vector3.ZERO) -> void:
+	if remote:
+		# only the owner's computer changes a fighter's health
+		if not dead and Net.game:
+			if shield > 0.0:
+				Sfx.play_at("shield_hit", eye(), -6.0)
+			Net.game.send_hurt(self, amount, from, wname, head, src, push)
+		return
+	velocity += push
 	if dead or (frozen and from != null):
 		return
 	var broke := false
@@ -474,7 +552,7 @@ func take(amount: float, from: Actor, wname: String, head: bool, src: Vector3) -
 		collision_layer = 0
 		_hit_head.collision_layer = 0
 		_hit_body.collision_layer = 0
-		if from and from != self:
+		if from and from != self and Net.game == null:
 			from.stats.kills += 1
 		died.emit(self, from, wname, head)
 
@@ -522,6 +600,8 @@ func place_barrier() -> bool:
 	Fx.root.add_child(b)
 	b.global_transform = Transform3D(Basis(Vector3.UP, yaw), g.position)
 	b.pop()
+	if Net.game:
+		Net.game.add_wall(b, self)
 	item_event.emit("barrier", "done")
 	return true
 
@@ -540,8 +620,15 @@ func throw_grenade(vel := Vector3.ZERO) -> bool:
 	g.reset_physics_interpolation()
 	g.linear_velocity = vel
 	g.angular_velocity = Vector3(randf_range(-9, 9), 4, randf_range(-9, 9))
+	_tell("nade", [aid, g.global_position, vel])
 	item_event.emit("grenade", "done")
 	return true
+
+## Would picking this up do anything?
+func wants(kind: String) -> bool:
+	if kind == "ammo": return true
+	if kind == "health": return hp < max_hp
+	return items[kind] < MAX_ITEMS[kind]
 
 func give(kind: String) -> bool:
 	match kind:

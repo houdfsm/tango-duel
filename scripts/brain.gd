@@ -45,7 +45,10 @@ func setup(a: Actor, f: Actor, diff: Dictionary) -> void:
 	me.dmg_mult = d.dmg
 	me.speed_k = d.speed
 	me.hurt.connect(_on_hurt)
-	foe.fired.connect(_on_heard)
+	listen(foe)
+
+func listen(a: Actor) -> void:
+	a.fired.connect(_on_heard.bind(a))
 
 func new_round() -> void:
 	seen = false
@@ -75,10 +78,10 @@ func _on_hurt(_a: float, from: Vector3, _b: bool) -> void:
 		goal = Vector3.INF
 		scan = 0.0
 
-func _on_heard(w: Dictionary) -> void:
-	if w.kind != "melee" and not seen and me.global_position.distance_to(foe.global_position) < 42.0:
+func _on_heard(w: Dictionary, a: Actor) -> void:
+	if w.kind != "melee" and not seen and me.global_position.distance_to(a.global_position) < 42.0:
 		var fuzz := 2.5 + 3.0 * (1.0 - float(d.strafe))
-		last_pos = foe.global_position + Vector3(randf_range(-fuzz, fuzz), 0, randf_range(-fuzz, fuzz))
+		last_pos = a.global_position + Vector3(randf_range(-fuzz, fuzz), 0, randf_range(-fuzz, fuzz))
 		lost_t = minf(lost_t, 2.0)
 
 func _can_see() -> bool:
@@ -242,8 +245,11 @@ func _move_logic(delta: float, dist: float) -> void:
 			# people pause between steps; the easier the bot, the longer it stands still
 			strafe_t = randf_range(0.6, 1.8)
 			strafe = (-1.0 if randf() < 0.5 else 1.0) if randf() < 0.45 + 0.5 * d.strafe else 0.0
-			if randf() < 0.12 * d.strafe and dist < 14.0:
+			var trick := randf()
+			if trick < 0.12 * d.strafe and dist < 14.0:
 				me.want_jump = true
+			elif trick < 0.26 * d.strafe and dist > 5.0 and me.weapon().kind != "melee":
+				me.want_slide = true
 		var to := (foe.global_position - at)
 		to.y = 0
 		to = to.normalized()
@@ -303,6 +309,8 @@ func _move_logic(delta: float, dist: float) -> void:
 		return
 	_follow(delta)
 	me.want_sprint = lost_t > 2.0 and me.reload_t <= 0.0
+	if me.want_sprint and randf() < 0.12 * d.strafe * delta:
+		me.want_slide = true
 
 func _blocked(dir: Vector3) -> bool:
 	if dir.length() < 0.1:

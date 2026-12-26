@@ -10,9 +10,10 @@ var _music: AudioStreamPlayer
 var _amb: AudioStreamPlayer
 var _dance: AudioStreamPlayer
 var _music_db := -6.0
+var _step_i := 0
 
 const NAMES := ["ar", "smg", "shotgun", "sniper", "lmg", "pistol", "revolver", "plasma", "rocket", "explosion", "swing", "slash_hit", "mag_out", "mag_in", "bolt", "empty", "switch",
-	"step0", "step1", "step2", "step3", "bot_step0", "bot_step1", "bot_step2", "bot_step3", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
+	"slide0", "slide1", "impact0", "impact1", "impact2", "impact3", "land", "hit", "headshot", "hurt", "shield_hit", "shield_break",
 	"drink", "shield_up", "heal", "deploy", "pickup", "pin", "bounce", "beep", "go", "win", "lose", "ui_hover", "ui_click", "amb_wind", "amb_city", "music", "dance", "airhorn"]
 
 func _ready() -> void:
@@ -23,6 +24,9 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	for n: String in NAMES:
 		lib[n] = load("res://assets/audio/%s.wav" % n)
+	for n: String in ["stone", "sand", "snow"]:
+		for i in 6:
+			lib[n + str(i)] = load("res://assets/audio/%s%d.wav" % [n, i])
 	for i in 28:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "SFX"
@@ -96,6 +100,18 @@ func ambience(n: String, db := -14.0) -> void:
 		_amb.stream = _loop(n)
 		_amb.volume_db = db
 		_amb.play()
+
+## Recorded footsteps that match the ground of each arena. Your own are quiet; other people's you can hear coming.
+func step(pos: Vector3, own: bool, crouched: bool, running: bool) -> void:
+	if Game.cfg.steps <= 0.01:
+		return
+	_step_i = (_step_i + 1 + randi() % 4) % 6      # never the same one twice in a row
+	var n: String = ["stone", "sand", "stone", "snow"][Game.cfg.map] + str(_step_i)
+	var db := (-12.0 if crouched else (0.0 if running else -3.0)) + linear_to_db(Game.cfg.steps * 2.0)
+	if own:
+		play(n, db - 14.0, randf_range(0.94, 1.04))
+	else:
+		play_at(n, pos, db - 5.0, randf_range(0.94, 1.04))
 
 func play(n: String, db := 0.0, pitch := 1.0) -> void:
 	var p := _p2[_i2]

@@ -50,7 +50,9 @@ func _physics_process(delta: float) -> void:
 		if w.kind == "rocket" and Engine.get_physics_frames() % 3 == 0:
 			Fx.burst("dust", a, -vel.normalized())
 		return
-	if w.kind == "rocket":
+	if owner_actor.remote:
+		pass            # its owner decides what it hit; the explosion arrives as a message
+	elif w.kind == "rocket":
 		explode(h.position + h.normal * 0.15, owner_actor, w.dmg, 5.2, w.name)
 	elif h.collider.has_meta("actor"):
 		var hd: bool = h.collider.get_meta("head")
@@ -65,6 +67,7 @@ func _physics_process(delta: float) -> void:
 
 static func explode(pos: Vector3, by: Actor, dmg: float, radius: float, wname: String) -> void:
 	Fx.boom(pos)
+	by._tell("boom", [by.aid, pos])
 	for b in by.get_tree().get_nodes_in_group("barrier"):
 		if b.global_position.distance_to(pos) < radius:
 			b.absorb(dmg)
@@ -76,10 +79,10 @@ static func explode(pos: Vector3, by: Actor, dmg: float, radius: float, wname: S
 		if d > radius or by.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos, c, Actor.L_WORLD)):
 			continue
 		var f := 1.0 - pow(d / radius, 1.5) * 0.85
-		v.velocity += (c - pos).normalized() * 9.0 * f + Vector3.UP * 3.0 * f
+		var push := (c - pos).normalized() * 9.0 * f + Vector3.UP * 3.0 * f
 		var on := v.shield > 0.0
 		var am := dmg * f * (0.45 if v == by else by.dmg_mult)
-		v.take(am, by, wname, false, pos)
+		v.take(am, by, wname, false, pos, push)
 		if v != by:
 			by.stats.dmg += am
 			by.stats.hits += 1

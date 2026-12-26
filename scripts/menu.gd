@@ -17,7 +17,7 @@ var _robot: Fighter
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if Game.args.has("auto") or (Game.args.has("shot") and Game.args.get("scene", "") != "menu"):
+	if (Game.args.has("auto") and not Game.args.has("host") and not Game.args.has("join")) or (Game.args.has("shot") and Game.args.get("scene", "") != "menu"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/match.tscn")
 		return
 	Sfx.music(true, -8.0)
@@ -108,7 +108,7 @@ func _build() -> void:
 	var title := UI.label("TANGO DUEL", 86, Color.WHITE)
 	title.add_theme_constant_override("line_spacing", -10)
 	v.add_child(title)
-	v.add_child(UI.label("4 GAME MODES   /   10 WEAPONS   /   4 ARENAS", 20, UI.ACC))
+	v.add_child(UI.label("SOLO OR ONLINE   /   4 GAME MODES   /   10 WEAPONS   /   4 ARENAS", 20, UI.ACC))
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
@@ -141,9 +141,14 @@ func _build() -> void:
 	_desc = UI.label("", 18, Color(0.85, 0.88, 0.93), false)
 	v.add_child(_desc)
 	var play := UI.button("FIGHT", func() -> void: Game.go("res://scenes/match.tscn", Arena.MAPS[Game.cfg.map].name), true, 38)
-	play.custom_minimum_size = Vector2(576, 66)
-	play.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	v.add_child(play)
+	play.custom_minimum_size = Vector2(284, 66)
+	var two := HBoxContainer.new()
+	two.add_theme_constant_override("separation", 8)
+	v.add_child(two)
+	two.add_child(play)
+	var friends := UI.button("PLAY WITH FRIENDS", func() -> void: main.add_child(Lobby.new()), false, 25)
+	friends.custom_minimum_size = Vector2(284, 66)
+	two.add_child(friends)
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 8)
 	v.add_child(r)
@@ -154,6 +159,8 @@ func _build() -> void:
 	_credit_card()
 	_mark()
 	play.grab_focus()
+	if Net.on or Net.notice != "":
+		main.add_child(Lobby.new())
 
 ## The maker's name, big, in the corner of the main screen.
 func _credit_card() -> void:
@@ -232,7 +239,7 @@ func _controls() -> void:
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 36)
-	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "CTRL while sprinting"],
+	for r: Array in [["Move", "%s %s %s %s" % [K.call("fwd"), K.call("left"), K.call("back"), K.call("right")]], ["Look / Fire / Aim", "MOUSE / LEFT / RIGHT"], ["Jump / Sprint / Crouch", "SPACE / SHIFT / CTRL"], ["Slide", "%s, or CTRL while sprinting" % K.call("slide")], ["Change sight / scope", K.call("scope")],
 		["Reload", K.call("reload")], ["Weapons", "1 - 0, or mouse wheel"], ["Last weapon", K.call("last")], ["Drink shield potion", K.call("drink")], ["Use medkit", K.call("medkit")], ["Deploy shield wall", K.call("barrier")], ["Throw grenade", K.call("grenade")], ["Dance (1 - 8 picks the move)", K.call("dance")], ["Render stats", "F3"], ["Pause", "ESC"]]:
 		var a := UI.label(r[0], 21, Color(0.78, 0.82, 0.88), false)
 		a.custom_minimum_size.x = 300
@@ -253,6 +260,7 @@ func _credits() -> void:
 	add.call("Characters and dances: Microsoft Rocketbox (MIT)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Weapons: Stein Indie, 3dmodelscc0, OpenGameArt RPG-7 (CC0)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Textures, skies and props: Poly Haven (CC0)", 20, Color(0.85, 0.88, 0.93), false)
+	add.call("Footsteps: Fantozzi, Corsica_S (CC0)   /   Online: Godot Iroh (MIT)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Typeface: Rajdhani, Indian Type Foundry (OFL)", 20, Color(0.85, 0.88, 0.93), false)
 	add.call("Thanks for playing.", 20, UI.ACC)
 	_close(v)

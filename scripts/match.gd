@@ -42,12 +42,7 @@ var _show_at := Vector3.ZERO
 var _show_yaw := 0.0
 
 func _ready() -> void:
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
-	arena = Arena.new(Game.cfg.map)
-	add_child(arena)
-	Fx.setup(self)
-	Sfx.music(true, -20.0)
-	Sfx.ambience("amb_city" if Game.cfg.map in [0, 2] else "amb_wind", -16.0)
+	_world()
 	mode = Game.cfg.mode
 	player = Player.new()
 	add_child(player)
@@ -65,17 +60,35 @@ func _ready() -> void:
 	if Game.args.has("auto"):
 		player.control = false
 		brain2 = _brain(player, bot, Game.DIFFS[int(Game.args.get("diff2", Game.cfg.diff))])
+	player.died.connect(_on_died)
+	_screen()
+	await _warm_up()
+	match mode:
+		Modes.GUN_GAME: _play_gun_game()
+		Modes.SURVIVAL: _play_survival()
+		_: _play()
+
+func _world() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	arena = Arena.new(Game.cfg.map)
+	add_child(arena)
+	Fx.setup(self)
+	Sfx.music(true, -20.0)
+	Sfx.ambience("amb_city" if Game.cfg.map in [0, 2] else "amb_wind", -16.0)
+
+func _screen() -> void:
 	ui = CanvasLayer.new()
 	add_child(ui)
 	hud = Hud.new()
 	hud.m = self
 	hud.p = player
 	ui.add_child(hud)
-	player.died.connect(_on_died)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	Game.settings_changed.connect(_on_settings)
 	if not Game.args.has("auto"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _warm_up() -> void:
 	# Build every weapon now so the first switch never stutters.
 	for i in Weapons.LIST.size():
 		player._show(i)
@@ -91,16 +104,26 @@ func _ready() -> void:
 		arena.find_spots()
 		if arena.spots.size() > 10:
 			break
-	for b: Brain in bots.map(func(q: Actor) -> Brain: return q.brain) + [brain2]:
+	for b: Variant in bots.map(func(q: Actor) -> Brain: return q.brain) + [brain2]:
 		if b:
 			b.map_rid = get_world_3d().navigation_map
 			b.spots = arena.spots
 	if Game.args.has("auto"):
 		print("SPOTS ", arena.spots.size(), " MESHES ", arena.mesh_total, " POLYS ", arena.nav.navigation_mesh.get_polygon_count())
-	match mode:
-		Modes.GUN_GAME: _play_gun_game()
-		Modes.SURVIVAL: _play_survival()
-		_: _play()
+
+## Names over the two scores, and the line in the corner.
+func labels() -> Array:
+	return ["YOU", "BOT"]
+
+func subtitle() -> String:
+	return "%s  /  %s  /  %s" % [Modes.LIST[mode].name, Arena.MAPS[Game.cfg.map].name, Game.diff().name]
+
+## Rows of [name, points, colour, alive] beside the fight; only used online.
+func board() -> Array:
+	return []
+
+func _everyone() -> Array:
+	return [player] + bots
 
 func _add_bot(i: int) -> void:
 	var b := Actor.new()
@@ -613,11 +636,14 @@ func _input(e: InputEvent) -> void:
 		show_stats = not show_stats
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud and not over and _pause == null and not Game.args.has("auto") and not Game.args.has("shot"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hud and not over and _pause == null and not Game.args.has("auto") and not Game.args.has("shot") and not Game.args.has("nosave"):
 		_open_pause()
 
 func _open_pause() -> void:
 	get_tree().paused = true
+	_pause_panel([["RESTART MATCH", func() -> void: Game.go("res://scenes/match.tscn", "RESTARTING")], ["QUIT TO MENU", func() -> void: Game.go("res://scenes/menu.tscn")]])
+
+func _pause_panel(more: Array, title := "PAUSED") -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_pause = Control.new()
 	_pause.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -628,13 +654,13 @@ func _open_pause() -> void:
 	v.custom_minimum_size = Vector2(340, 0)
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	v.add_child(UI.label("PAUSED", 48, UI.ACC))
+	v.add_child(UI.label(title, 48, UI.ACC))
 	v.add_child(UI.button("RESUME", _resume, true))
 	v.add_child(UI.button("SETTINGS", func() -> void:
 		var s := UI.settings(func() -> void: pass)
 		_pause.add_child(s)))
-	v.add_child(UI.button("RESTART MATCH", func() -> void: Game.go("res://scenes/match.tscn", "RESTARTING")))
-	v.add_child(UI.button("QUIT TO MENU", func() -> void: Game.go("res://scenes/menu.tscn")))
+	for e: Array in more:
+		v.add_child(UI.button(e[0], e[1]))
 	var c := UI.label(Game.CREDIT, 17, Color(1, 1, 1, 0.5))
 	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(c)
@@ -648,10 +674,7 @@ func _resume() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _process(delta: float) -> void:
-	var party := player.dancing >= 0
-	for b in bots:
-		party = party or b.dancing >= 0
-	Sfx.dance(party)
+	Sfx.dance(_everyone().any(func(a: Actor) -> bool: return a.dancing >= 0))
 	if _show_cam:
 		var a := _show_yaw + PI + sin(Time.get_ticks_msec() * 0.0004) * 0.5
 		_show_cam.position = _show_at + Vector3(sin(a) * 3.9, 1.3, cos(a) * 3.9)

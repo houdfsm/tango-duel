@@ -25,7 +25,7 @@ const DIFFS := [
 const KEYS := {
 	"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "sprint": KEY_SHIFT,
 	"crouch": KEY_CTRL, "reload": KEY_R, "drink": KEY_Q, "medkit": KEY_H, "barrier": KEY_E, "grenade": KEY_G,
-	"last": KEY_X, "dance": KEY_T, "score": KEY_TAB, "stats": KEY_F3,
+	"last": KEY_X, "dance": KEY_T, "slide": KEY_C, "scope": KEY_V, "score": KEY_TAB, "stats": KEY_F3,
 	"w1": KEY_1, "w2": KEY_2, "w3": KEY_3, "w4": KEY_4, "w5": KEY_5, "w6": KEY_6, "w7": KEY_7, "w8": KEY_8, "w9": KEY_9, "w10": KEY_0,
 	"fire": -MOUSE_BUTTON_LEFT, "ads": -MOUSE_BUTTON_RIGHT,
 }
@@ -35,7 +35,7 @@ const EXPOSURE := [[1.0, 1.02, 1.0, 1.09], [1.0, 1.01, 1.0, 0.99], [1.0, 1.6, 1.
 
 signal settings_changed
 
-var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 0, diff = 1, mode = 0, assist = 1, outline = true, best_wave = 0}
+var cfg := {quality = 0, dynres = true, fullscreen = true, vsync = true, fps = true, sens = 1.0, fov = 95.0, master = 0.8, music = 0.45, invert = false, map = 0, diff = 1, mode = 0, assist = 1, outline = true, best_wave = 0, steps = 0.5, optics = {}, name = ""}
 var args := {}
 var _fade: ColorRect
 var _fade_label: Label
@@ -95,6 +95,7 @@ func quit() -> void:
 	_busy = true
 	get_tree().paused = false
 	Engine.time_scale = 1.0
+	Net.leave()
 	Sfx.stop_all()
 	Fx.clear()
 	if get_tree().current_scene:
@@ -122,7 +123,7 @@ func load_cfg() -> void:
 	cfg.assist = clampi(cfg.assist, 0, 2)
 
 func save_cfg() -> void:
-	if args.has("auto") or args.has("shot"):
+	if args.has("auto") or args.has("shot") or args.has("nosave"):
 		return
 	var c := ConfigFile.new()
 	for k in cfg:

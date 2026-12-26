@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://gov26rjdgyka"
-path="res://.godot/imported/bot_step1.wav-bc87c8c6a11908782d7190409e1801d7.sample"
+uid="uid://cnh5syqedttjm"
+path="res://.godot/imported/snow2.wav-1f8e71b936d7596a0695bc05608f43eb.sample"
 
 [deps]
 
-source_file="res://assets/audio/bot_step1.wav"
-dest_files=["res://.godot/imported/bot_step1.wav-bc87c8c6a11908782d7190409e1801d7.sample"]
+source_file="res://assets/audio/snow2.wav"
+dest_files=["res://.godot/imported/snow2.wav-1f8e71b936d7596a0695bc05608f43eb.sample"]
 
 [params]
 
